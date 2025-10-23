@@ -1,0 +1,294 @@
+from PySide6.QtWidgets import (
+    QWidget, QFormLayout, QLineEdit, QPushButton, QFileDialog,
+    QHBoxLayout, QCheckBox, QComboBox, QDoubleSpinBox, QMessageBox
+)
+from PySide6.QtCore import QLocale, Qt, QThread, QObject, Signal
+from pathlib import Path
+from core.gpu import query_gpus
+from core.config import Config
+from core.autosite import AutoSiteError, AutoSiteResult, detect_binding_site
+
+
+class ParamPanel(QWidget):
+    def __init__(self, config: Config):
+        super().__init__()
+        self.config = config
+        form = QFormLayout(self)
+        form.setLabelAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        form.setFormAlignment(Qt.AlignTop)
+        form.setHorizontalSpacing(12)
+        form.setVerticalSpacing(10)
+        form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
+        self.setContentsMargins(4, 4, 4, 4)
+
+        # --- Vina-CUDA binary ---
+        self.ed_bin = QLineEdit(self.config.vina_cuda_bin)
+        btn_bin = QPushButton("Seç…")
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(6)
+        row.addWidget(self.ed_bin)
+        row.addWidget(btn_bin)
+        form.addRow("Vina-CUDA Yolu:", row)
+
+        # --- Receptor PDBQT ---
+        self.ed_receptor = QLineEdit(self.config.receptor)
+        btn_rec = QPushButton("Seç…")
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(6)
+        row.addWidget(self.ed_receptor)
+        row.addWidget(btn_rec)
+        form.addRow("Reseptör (PDBQT):", row)
+
+        # --- Ligand Folder ---
+        self.ed_lig_dir = QLineEdit(self.config.ligand_dir)
+        btn_lig = QPushButton("Seç…")
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(6)
+        row.addWidget(self.ed_lig_dir)
+        row.addWidget(btn_lig)
+        form.addRow("Ligand Klasörü:", row)
+
+        # --- Grid box (Center & Size) ---
+        def spinbox():
+            sb = QDoubleSpinBox()
+            sb.setDecimals(3)
+            sb.setRange(-9999, 9999)
+            c_loc = QLocale.c() if hasattr(QLocale, "c") else QLocale(QLocale.C)
+            sb.setLocale(c_loc)  # nokta (.) ondalık
+            return sb
+
+        self.cx, self.cy, self.cz = spinbox(), spinbox(), spinbox()
+        self.sx, self.sy, self.sz = spinbox(), spinbox(), spinbox()
+
+        self.cx.setValue(self.config.center[0])
+        self.cy.setValue(self.config.center[1])
+        self.cz.setValue(self.config.center[2])
+        self.sx.setValue(self.config.size[0])
+        self.sy.setValue(self.config.size[1])
+        self.sz.setValue(self.config.size[2])
+
+        rowc = QHBoxLayout()
+        rowc.setContentsMargins(0, 0, 0, 0)
+        rowc.setSpacing(6)
+        rowc.addWidget(self.cx)
+        rowc.addWidget(self.cy)
+        rowc.addWidget(self.cz)
+        rows = QHBoxLayout()
+        rows.setContentsMargins(0, 0, 0, 0)
+        rows.setSpacing(6)
+        rows.addWidget(self.sx)
+        rows.addWidget(self.sy)
+        rows.addWidget(self.sz)
+        form.addRow("Center (x,y,z):", rowc)
+        form.addRow("Size (x,y,z):", rows)
+
+        self.btn_autosite = QPushButton("AutoSite ile Bul")
+        self.btn_autosite.setToolTip("AutoSite ile bağlanma cebini bul ve kutuyu doldur")
+        auto_row = QHBoxLayout()
+        auto_row.setContentsMargins(0, 0, 0, 0)
+        auto_row.setSpacing(6)
+        auto_row.addWidget(self.btn_autosite)
+        auto_row.addStretch()
+        form.addRow("AutoSite:", auto_row)
+
+        # --- GPU Selection & CPU fallback ---
+        gpus = query_gpus()
+        self.cmb_gpu = QComboBox()
+        self.cmb_gpu.addItems([f"GPU {g['id']}: {g['name']} ({g['mem']} MB)" for g in gpus] or ["GPU 0"])
+        self.cmb_gpu.setCurrentIndex(min(self.config.gpu_id, self.cmb_gpu.count() - 1))
+
+        self.cb_cpu_fallback = QCheckBox("GPU yoksa AutoDock Vina ile çalıştır")
+        self.cb_cpu_fallback.setChecked(self.config.cpu_fallback)
+        form.addRow("GPU:", self.cmb_gpu)
+        form.addRow("CPU Yedekleme:", self.cb_cpu_fallback)
+
+        # --- Connections ---
+        btn_bin.clicked.connect(self.pick_bin)
+        btn_rec.clicked.connect(self.pick_rec)
+        btn_lig.clicked.connect(self.pick_lig_dir)
+        self.btn_autosite.clicked.connect(self.on_autosite_clicked)
+
+        self._autosite_default_text = self.btn_autosite.text()
+        self._autosite_thread: QThread | None = None
+        self._autosite_worker: _AutoSiteWorker | None = None
+
+    # ---------- Dosya Seçiciler ----------
+    def pick_bin(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Vina-CUDA Binarisi", "", "Executables (*)")
+        if path:
+            self.ed_bin.setText(path)
+
+    def pick_rec(self):
+        path, _ = QFileDialog.getOpenFileName(self, "PDBQT Reseptör", "", "PDBQT Files (*.pdbqt)")
+        if path:
+            self.ed_receptor.setText(path)
+
+    def pick_lig_dir(self):
+        path = QFileDialog.getExistingDirectory(self, "Ligand Klasörü")
+        if path:
+            self.ed_lig_dir.setText(path)
+
+    # ---------- Doğrulama ----------
+    def validate_all(self):
+        bin_path = Path(self.ed_bin.text()).expanduser()
+        rec = Path(self.ed_receptor.text()).expanduser()
+        lig = Path(self.ed_lig_dir.text()).expanduser()
+
+        if not bin_path.exists():
+            return False, "Vina-CUDA yolu bulunamadı."
+        if not rec.exists():
+            return False, "Reseptör PDBQT bulunamadı."
+        if not lig.exists():
+            return False, "Ligand klasörü bulunamadı."
+
+        # Kaydet
+        self.config.vina_cuda_bin = str(bin_path)
+        self.config.receptor = str(rec)
+        self.config.ligand_dir = str(lig)
+        self.config.center = [self.cx.value(), self.cy.value(), self.cz.value()]
+        self.config.size = [self.sx.value(), self.sy.value(), self.sz.value()]
+        self.config.gpu_id = self.cmb_gpu.currentIndex()
+        self.config.cpu_fallback = self.cb_cpu_fallback.isChecked()
+        self.config.save()
+
+        return True, "Tüm yollar ve parametreler geçerli görünüyor."
+
+    # ---------- Parametre Toplama ----------
+    def collect(self):
+        ok, _ = self.validate_all()
+        if not ok:
+            return None
+        return {
+            "vina_cuda_bin": self.config.vina_cuda_bin,
+            "receptor": self.config.receptor,
+            "ligand_dir": self.config.ligand_dir,
+            "center": self.config.center,
+            "size": self.config.size,
+            "gpu_id": self.config.gpu_id,
+            "cpu_fallback": self.config.cpu_fallback,
+        }
+
+    # ---------- AutoSite ----------
+    def on_autosite_clicked(self):
+        if self._autosite_thread is not None:
+            return
+
+        receptor = Path(self.ed_receptor.text()).expanduser()
+        if not receptor.exists():
+            QMessageBox.warning(self, "AutoSite", "Önce geçerli bir reseptör PDBQT dosyası seçin.")
+            return
+
+        self._set_autosite_busy(True)
+
+        worker = _AutoSiteWorker(str(receptor))
+        thread = QThread(self)
+        self._autosite_worker = worker
+        self._autosite_thread = thread
+
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.finished.connect(self._on_autosite_finished)
+        worker.failed.connect(self._on_autosite_failed)
+        worker.finished.connect(self._cleanup_autosite)
+        worker.failed.connect(self._cleanup_autosite)
+        thread.start()
+
+    def _set_autosite_busy(self, busy: bool):
+        if busy:
+            self.btn_autosite.setEnabled(False)
+            self.btn_autosite.setText("AutoSite çalışıyor...")
+        else:
+            self.btn_autosite.setEnabled(True)
+            self.btn_autosite.setText(self._autosite_default_text)
+
+    def _cleanup_autosite(self, *_):
+        if self._autosite_thread:
+            self._autosite_thread.quit()
+            self._autosite_thread.wait(2000)
+            self._autosite_thread = None
+        self._autosite_worker = None
+        self._set_autosite_busy(False)
+
+    def _on_autosite_finished(self, payload):
+        result = payload if isinstance(payload, AutoSiteResult) else None
+        if result is None:
+            return
+
+        self.cx.setValue(result.center[0])
+        self.cy.setValue(result.center[1])
+        self.cz.setValue(result.center[2])
+        self.sx.setValue(result.size[0])
+        self.sy.setValue(result.size[1])
+        self.sz.setValue(result.size[2])
+
+        self.config.center = [float(result.center[0]), float(result.center[1]), float(result.center[2])]
+        self.config.size = [float(result.size[0]), float(result.size[1]), float(result.size[2])]
+
+        if result.stdout:
+            print("AutoSite stdout:\n" + result.stdout)
+        if result.stderr:
+            print("AutoSite stderr:\n" + result.stderr)
+
+        lines = [
+            f"Merkez: x={result.center[0]:.3f}, y={result.center[1]:.3f}, z={result.center[2]:.3f}",
+            f"Boyut: sx={result.size[0]:.3f}, sy={result.size[1]:.3f}, sz={result.size[2]:.3f}",
+        ]
+
+        extra = []
+        if result.score is not None:
+            extra.append(f"Skor: {result.score:.3f}")
+        if result.points is not None:
+            extra.append(f"Nokta sayısı: {int(result.points)}")
+        if result.radius_gyration is not None:
+            extra.append(f"Rg: {result.radius_gyration:.2f}")
+        if extra:
+            lines.append(", ".join(extra))
+        lines.append("Değerler alana işlendi. Kaydetmek için 'Yolu Doğrula' butonunu kullanabilirsiniz.")
+
+        QMessageBox.information(self, "AutoSite", "\n".join(lines))
+
+    def _on_autosite_failed(self, payload):
+        message = "AutoSite çalıştırılırken hata oluştu."
+        details = ""
+
+        if isinstance(payload, AutoSiteError):
+            message = str(payload)
+            detail_parts = []
+            if payload.stderr and payload.stderr.strip():
+                detail_parts.append(payload.stderr.strip())
+            if payload.stdout and payload.stdout.strip():
+                detail_parts.append(payload.stdout.strip())
+            if detail_parts:
+                details = "\n\n".join(detail_parts)
+        elif isinstance(payload, Exception):
+            message = str(payload)
+        elif payload:
+            message = str(payload)
+
+        box = QMessageBox(self)
+        box.setWindowTitle("AutoSite")
+        box.setIcon(QMessageBox.Critical)
+        box.setText(message)
+        if details:
+            box.setDetailedText(details)
+        box.exec()
+
+
+class _AutoSiteWorker(QObject):
+    finished = Signal(object)
+    failed = Signal(object)
+
+    def __init__(self, receptor_path: str):
+        super().__init__()
+        self._receptor_path = receptor_path
+
+    def run(self):
+        try:
+            result = detect_binding_site(self._receptor_path)
+        except Exception as exc:
+            self.failed.emit(exc)
+        else:
+            self.finished.emit(result)

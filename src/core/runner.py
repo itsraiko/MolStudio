@@ -1,0 +1,413 @@
+from PySide6.QtCore import QObject, Signal, QThread
+from pathlib import Path
+import subprocess
+import shlex
+import shutil
+import re
+
+# ---------- Yardımcılar ----------
+
+def _is_valid_ligand_file(p: Path, receptor_path: Path) -> bool:
+    if not p.is_file():
+        return False
+    if p.suffix.lower() != ".pdbqt":
+        return False
+    name = p.name.lower()
+    # reseptör ve çıktı dosyalarını dışla
+    if receptor_path and p.resolve() == receptor_path.resolve():
+        return False
+    if "receptor" in name:
+        return False
+    if name.endswith("_out.pdbqt"):
+        return False
+    if name.endswith(".pdbqt.pdbqt"):
+        return False
+    # Temel içerik kontrolü: dosya okunabilir ve ATOM veya HETATM içeriyor mu?
+    try:
+        with p.open("r", errors="ignore") as f:
+            content = f.read(1024)  # İlk 1024 karakteri oku
+            if "ATOM" not in content and "HETATM" not in content:
+                return False
+    except Exception:
+        return False
+    return True
+
+def _has_multi_model_pdbqt(p: Path) -> bool:
+    try:
+        cnt = 0
+        with p.open("r", errors="ignore") as f:
+            for line in f:
+                if line.strip().startswith("MODEL"):
+                    cnt += 1
+                    if cnt > 1:
+                        return True
+        return False
+    except Exception:
+        return False
+
+def _split_pdbqt_models_py(input_path: Path, out_dir: Path) -> list[Path]:
+    out = []
+    out_dir.mkdir(parents=True, exist_ok=True)
+    model_idx = 0
+    buf = []
+    in_model = False
+    try:
+        with input_path.open("r", errors="ignore") as f:
+            for line in f:
+                s = line.strip()
+                if s.startswith("MODEL"):
+                    if buf:
+                        model_idx += 1
+                        out_p = out_dir / f"{input_path.stem}_model_{model_idx}.pdbqt"
+                        out_p.write_text("".join(buf))
+                        out.append(out_p)
+                        buf = []
+                    in_model = True
+                    buf.append(line)
+                elif s.startswith("ENDMDL"):
+                    buf.append(line)
+                    model_idx += 1
+                    out_p = out_dir / f"{input_path.stem}_model_{model_idx}.pdbqt"
+                    out_p.write_text("".join(buf))
+                    out.append(out_p)
+                    buf = []
+                    in_model = False
+                else:
+                    buf.append(line)
+        if buf:
+            model_idx += 1
+            out_p = out_dir / f"{input_path.stem}_model_{model_idx}.pdbqt"
+            txt = "".join(buf)
+            if "MODEL" not in txt:
+                txt = f"MODEL        {model_idx}\n" + txt + "\nENDMDL\n"
+            out_p.write_text(txt)
+            out.append(out_p)
+    except Exception as e:
+        print(f"Split error for {input_path.name}: {e}")
+    return out
+
+def _expand_ligand_to_models(p: Path, scratch_dir: Path) -> list[Path]:
+    if not _has_multi_model_pdbqt(p):
+        return [p]
+    # önce vina_split dene
+    try:
+        out_prefix = (scratch_dir / p.stem).as_posix()
+        cmd = f"vina_split --input {shlex.quote(str(p))} --ligand --output_prefix {shlex.quote(out_prefix)}"
+        proc = subprocess.run(cmd, shell=True, text=True, capture_output=True)
+        if proc.returncode == 0:
+            files = sorted(scratch_dir.glob(f"{p.stem}_*.pdbqt"))
+            if files:
+                return files
+    except Exception:
+        pass
+    # sonra OpenBabel dene
+    try:
+        # -m çoklu çıkış üretir
+        cmd = f"obabel -ipdbqt {shlex.quote(str(p))} -opdbqt -O {shlex.quote((scratch_dir/(p.stem + '_').as_posix() + '.pdbqt'))} -m"
+        proc = subprocess.run(cmd, shell=True, text=True, capture_output=True)
+        files = sorted(scratch_dir.glob(f"{p.stem}_*.pdbqt"))
+        if proc.returncode == 0 and files:
+            return files
+    except Exception:
+        pass
+    # son çare: saf Python bölme
+    return _split_pdbqt_models_py(p, scratch_dir)
+
+
+def _extract_affinity_from_pdbqt(path: Path) -> tuple[float | None, int | None]:
+    """
+    Vina/QuickVina çıktısındaki REMARK satırlarını okuyarak bağlanma skorunu
+    ve modele (pose) ait indeksi ayıklar.
+    """
+    best: tuple[int, float] | None = None
+    current_model: int | None = None
+    pose_counter = 0
+    try:
+        with path.open("r", errors="ignore") as f:
+            for raw_line in f:
+                line = raw_line.strip()
+                if not line:
+                    continue
+
+                if line.upper().startswith("MODEL"):
+                    parts = line.split()
+                    current_model = None
+                    for part in parts[1:]:
+                        if part.isdigit():
+                            current_model = int(part)
+                            pose_counter = current_model
+                            break
+                    continue
+
+                if "RESULT" not in line.upper():
+                    continue
+
+                numbers = re.findall(r"[-+]?\d+(?:\.\d+)?", line)
+                if not numbers:
+                    continue
+                try:
+                    affinity = float(numbers[0])
+                except ValueError:
+                    continue
+
+                if current_model is None:
+                    pose_counter += 1
+                    pose = pose_counter
+                else:
+                    pose = current_model
+
+                if best is None or affinity < best[1]:
+                    best = (pose, affinity)
+                # Sonraki satırlar için model bilgisini sıfırla
+                current_model = None
+    except Exception:
+        pass
+
+    if best:
+        return best[1], best[0]
+    return None, None
+
+
+def _extract_affinity_from_text(text: str) -> float | None:
+    """
+    AutoDock/QuickVina çıktı metninde görülen 'Affinity:' benzeri ifadelerden
+    skor ayıklar.
+    """
+    if not text:
+        return None
+    for line in text.splitlines():
+        match = re.search(r"Affinity\s*[:=]\s*(-?\d+(?:\.\d+)?)", line, re.IGNORECASE)
+        if match:
+            try:
+                return float(match.group(1))
+            except ValueError:
+                continue
+    return None
+
+
+def _extract_pose_from_text(text: str) -> int | None:
+    """Metin log'undan pose numarasını ayıkla."""
+    if not text:
+        return None
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        parts = stripped.split()
+        if len(parts) >= 2 and parts[0].isdigit():
+            try:
+                float(parts[1])
+                return int(parts[0])
+            except ValueError:
+                pass
+        match = re.search(r"POSE\s+(\d+)", stripped, re.IGNORECASE)
+        if match:
+            try:
+                return int(match.group(1))
+            except ValueError:
+                continue
+    return None
+
+# ---------- İşçi ----------
+
+class DockWorker(QObject):
+    sig_result_row = Signal(str, float, int, str)
+    sig_finished = Signal(bool, str)
+    sig_progress = Signal(int, int)  # processed, total
+
+    def __init__(self, params: dict):
+        super().__init__()
+        self.params = params
+
+    def _run_cmd(self, cmd: str) -> tuple[int, str]:
+        """Komutu çalıştır, birleşik stderr+stdout döndür."""
+        proc = subprocess.run(cmd, shell=True, text=True, capture_output=True)
+        return proc.returncode, ((proc.stderr or "") + "\n" + (proc.stdout or ""))
+
+    def run(self):
+        try:
+            bin_path = Path(self.params["vina_cuda_bin"]).expanduser()
+            receptor = Path(self.params["receptor"]).expanduser()
+            lig_dir = Path(self.params["ligand_dir"]).expanduser()
+            center = self.params["center"]
+            size = self.params["size"]
+            cpu_fallback = bool(self.params.get("cpu_fallback", True))
+
+            out_dir = lig_dir / "_docking_out"
+            out_dir.mkdir(exist_ok=True)
+            split_dir = out_dir / "_split_models"
+            split_dir.mkdir(exist_ok=True)
+
+            # Ligand listesi (multi-MODEL ise ayır)
+            ligands = []
+            for p in sorted(lig_dir.iterdir()):
+                if _is_valid_ligand_file(p, receptor):
+                    ligands.extend(_expand_ligand_to_models(p, split_dir))
+
+            if not ligands:
+                self.sig_progress.emit(0, 0)
+                self.sig_finished.emit(False, "Ligand klasöründe uygun .pdbqt dosyası bulunamadı (receptor/çıktı dosyaları hariç).")
+                return
+
+            success = 0
+            failed  = 0
+            total = len(ligands)
+            processed = 0
+            self.sig_progress.emit(processed, total)
+
+            for lig in ligands:
+                out_pdbqt = out_dir / f"{lig.stem}_out.pdbqt"
+                log_txt  = out_dir / f"{lig.stem}.log"
+                err_txt  = out_dir / f"{lig.stem}.stderr.txt"
+
+                # QuickVina2-GPU (GPU) komutu (gpu_id eklemiyoruz)
+                parts = [
+                    shlex.quote(str(bin_path)),
+                    "--receptor", shlex.quote(str(receptor)),
+                    "--ligand",   shlex.quote(str(lig)),
+                    "--center_x", str(center[0]),
+                    "--center_y", str(center[1]),
+                    "--center_z", str(center[2]),
+                    "--size_x",   str(size[0]),
+                    "--size_y",   str(size[1]),
+                    "--size_z",   str(size[2]),
+                    "--out", shlex.quote(str(out_pdbqt)),
+                    "--opencl_binary_path", "/home/alican/Vina-GPU-2.1/QuickVina2-GPU-2.1",
+                    "--thread", "5000",
+                ]
+                cmd = " ".join(parts)
+
+                # 1) İlk deneme (GPU)
+                rc, output = self._run_cmd(cmd)
+
+                # 1a) Missing thread ise retry
+                if rc != 0 and "Missing thread" in output:
+                    parts_retry = parts + ["--thread", "8000"]
+                    cmd_retry = " ".join(parts_retry)
+                    rc, output = self._run_cmd(cmd_retry)
+
+                # 1b) Segfault algılandıysa hemen CPU fallback dene (eğer açıksa)
+                segfault_detected = rc != 0 and ("Segmentation fault" in output or "core dumped" in output)
+                if segfault_detected and cpu_fallback and shutil.which("vina"):
+                    print(f"Segfault algılandı {lig.name} için, CPU Vina'ya geçiliyor.")
+                    # AutoDock Vina (CPU) komutu - GPU spesifik flag'ler kaldırıldı
+                    vina_parts = [
+                        "vina",
+                        "--receptor", shlex.quote(str(receptor)),
+                        "--ligand",   shlex.quote(str(lig)),
+                        "--center_x", str(center[0]),
+                        "--center_y", str(center[1]),
+                        "--center_z", str(center[2]),
+                        "--size_x",   str(size[0]),
+                        "--size_y",   str(size[1]),
+                        "--size_z",   str(size[2]),
+                        "--out", shlex.quote(str(out_pdbqt)),
+                    ]
+                    rc, output = self._run_cmd(" ".join(vina_parts))
+                # Diğer hatalar için de CPU fallback dene (eğer segfault değilse ve açıksa)
+                elif rc != 0 and cpu_fallback and shutil.which("vina"):
+                    # AutoDock Vina (CPU) komutu - GPU spesifik flag'ler kaldırıldı
+                    vina_parts = [
+                        "vina",
+                        "--receptor", shlex.quote(str(receptor)),
+                        "--ligand",   shlex.quote(str(lig)),
+                        "--center_x", str(center[0]),
+                        "--center_y", str(center[1]),
+                        "--center_z", str(center[2]),
+                        "--size_x",   str(size[0]),
+                        "--size_y",   str(size[1]),
+                        "--size_z",   str(size[2]),
+                        "--out", shlex.quote(str(out_pdbqt)),
+                    ]
+                    rc, output = self._run_cmd(" ".join(vina_parts))
+
+                if rc != 0:
+                    failed += 1
+                    # stderr/stdout kaydet
+                    try:
+                        err_txt.write_text(output or "")
+                    except Exception:
+                        pass
+                    msg = (output or "").strip() or f"Exit code {rc}"
+                    print(f"Docking failed for {lig.name}: {msg}")
+                else:
+                    try:
+                        log_txt.write_text(output or "")
+                    except Exception:
+                        pass
+
+                    if not out_pdbqt.exists():
+                        failed += 1
+                        msg = "Çıktı PDBQT dosyası oluşturulmadı."
+                        print(f"Docking failed for {lig.name}: {msg}")
+                        try:
+                            err_txt.write_text((output or "") + "\n" + msg)
+                        except Exception:
+                            pass
+                        processed += 1
+                        self.sig_progress.emit(processed, total)
+                        continue
+
+                    affinity, pose = _extract_affinity_from_pdbqt(out_pdbqt)
+                    if affinity is None:
+                        affinity = _extract_affinity_from_text(output)
+                    if pose is None:
+                        pose = _extract_pose_from_text(output)
+                    if affinity is None:
+                        affinity = 0.0
+                    pose = pose or 1
+
+                    self.sig_result_row.emit(lig.name, affinity, pose, str(out_pdbqt))
+                    success += 1
+
+                processed += 1
+                self.sig_progress.emit(processed, total)
+
+
+            # **Erken başarı mesajı yok**: bittiğinde özet ver
+            if success == 0:
+                self.sig_finished.emit(False, "Hiçbir docking başarıyla tamamlanamadı. Ayrıntı için *_stderr.txt dosyalarına bakınız.")
+            else:
+                self.sig_finished.emit(True, f"Docking tamamlandı. Başarılı: {success}, Başarısız: {failed}")
+
+        except Exception as e:
+            try:
+                if "processed" in locals() and "total" in locals():
+                    self.sig_progress.emit(processed, total)
+            except Exception:
+                pass
+            self.sig_finished.emit(False, f"Hata: {e}")
+
+# ---------- Koşucu ----------
+
+class DockRunner(QObject):
+    sig_result_row = Signal(str, float, int, str)
+    sig_finished = Signal(bool, str)
+    sig_progress = Signal(int, int)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._thread: QThread | None = None
+        self._worker: DockWorker | None = None
+
+    def start_run(self, params: dict):
+        if self._thread and self._thread.isRunning():
+            return
+        self._thread = QThread()
+        self._worker = DockWorker(params)
+        self._worker.moveToThread(self._thread)
+        self._worker.sig_result_row.connect(self.sig_result_row)
+        self._worker.sig_finished.connect(self._on_finished)
+        self._worker.sig_progress.connect(self.sig_progress)
+        self._thread.started.connect(self._worker.run)
+        self._thread.start()
+
+    def _on_finished(self, ok: bool, msg: str):
+        try:
+            self.sig_finished.emit(ok, msg)
+        finally:
+            if self._thread:
+                self._thread.quit()
+                self._thread.wait(2000)
+                self._thread = None
+                self._worker = None
