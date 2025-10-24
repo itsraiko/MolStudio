@@ -1,9 +1,9 @@
 from PySide6.QtCore import QObject, Signal, QThread
 from pathlib import Path
 import subprocess
-import shlex
 import shutil
 import re
+from typing import Sequence
 
 # ---------- Yardımcılar ----------
 
@@ -167,6 +167,44 @@ def _extract_affinity_from_pdbqt(path: Path) -> tuple[float | None, int | None]:
         return best[1], best[0]
     return None, None
 
+def _extract_pose_details(path: Path) -> list[tuple[int, float]]:
+    """
+    Çoklu MODEL içeren bir PDBQT dosyasından (pose_index, affinity) listesi çıkar.
+    """
+    details: list[tuple[int, float]] = []
+    current_pose: int | None = None
+    pose_counter = 0
+    try:
+        with path.open("r", errors="ignore") as f:
+            for raw_line in f:
+                line = raw_line.strip()
+                if not line:
+                    continue
+                if line.upper().startswith("MODEL"):
+                    digits = [int(part) for part in line.split()[1:] if part.isdigit()]
+                    if digits:
+                        current_pose = digits[0]
+                        pose_counter = current_pose
+                    else:
+                        pose_counter += 1
+                        current_pose = pose_counter
+                    continue
+                if "VINA RESULT" not in line.upper():
+                    continue
+                numbers = re.findall(r"[-+]?\d+(?:\.\d+)?", line)
+                if not numbers:
+                    continue
+                try:
+                    affinity = float(numbers[0])
+                except ValueError:
+                    continue
+                pose_index = current_pose if current_pose is not None else (len(details) + 1)
+                details.append((pose_index, affinity))
+                current_pose = None
+    except Exception:
+        pass
+    return details
+
 
 def _extract_affinity_from_text(text: str) -> float | None:
     """
@@ -219,10 +257,11 @@ class DockWorker(QObject):
         super().__init__()
         self.params = params
 
-    def _run_cmd(self, cmd: str) -> tuple[int, str]:
+    def _run_cmd(self, cmd: Sequence[str]) -> tuple[int, str]:
         """Komutu çalıştır, birleşik stderr+stdout döndür."""
-        proc = subprocess.run(cmd, shell=True, text=True, capture_output=True)
-        return proc.returncode, ((proc.stderr or "") + "\n" + (proc.stdout or ""))
+        proc = subprocess.run(list(cmd), text=True, capture_output=True)
+        combined = "\n".join(part for part in (proc.stderr, proc.stdout) if part)
+        return proc.returncode, combined
 
     def run(self):
         try:
@@ -237,6 +276,10 @@ class DockWorker(QObject):
             out_dir.mkdir(exist_ok=True)
             split_dir = out_dir / "_split_models"
             split_dir.mkdir(exist_ok=True)
+            poses_root = out_dir / "_poses"
+            if poses_root.exists():
+                shutil.rmtree(poses_root)
+            poses_root.mkdir(exist_ok=True)
 
             # Ligand listesi (multi-MODEL ise ayır)
             ligands = []
@@ -255,109 +298,135 @@ class DockWorker(QObject):
             processed = 0
             self.sig_progress.emit(processed, total)
 
+            vina_path = shutil.which("vina") if cpu_fallback else None
+
             for lig in ligands:
                 out_pdbqt = out_dir / f"{lig.stem}_out.pdbqt"
-                log_txt  = out_dir / f"{lig.stem}.log"
-                err_txt  = out_dir / f"{lig.stem}.stderr.txt"
+                err_txt = out_dir / f"{lig.stem}.stderr.txt"
+                if err_txt.exists():
+                    try:
+                        err_txt.unlink()
+                    except Exception:
+                        pass
+
+                if out_pdbqt.exists():
+                    try:
+                        out_pdbqt.unlink()
+                    except Exception:
+                        pass
 
                 # QuickVina2-GPU (GPU) komutu (gpu_id eklemiyoruz)
-                parts = [
-                    shlex.quote(str(bin_path)),
-                    "--receptor", shlex.quote(str(receptor)),
-                    "--ligand",   shlex.quote(str(lig)),
+                gpu_cmd = [
+                    str(bin_path),
+                    "--receptor", str(receptor),
+                    "--ligand", str(lig),
                     "--center_x", str(center[0]),
                     "--center_y", str(center[1]),
                     "--center_z", str(center[2]),
-                    "--size_x",   str(size[0]),
-                    "--size_y",   str(size[1]),
-                    "--size_z",   str(size[2]),
-                    "--out", shlex.quote(str(out_pdbqt)),
+                    "--size_x", str(size[0]),
+                    "--size_y", str(size[1]),
+                    "--size_z", str(size[2]),
+                    "--out", str(out_pdbqt),
                     "--opencl_binary_path", "/home/alican/Vina-GPU-2.1/QuickVina2-GPU-2.1",
                     "--thread", "5000",
                 ]
-                cmd = " ".join(parts)
 
                 # 1) İlk deneme (GPU)
-                rc, output = self._run_cmd(cmd)
+                rc, output = self._run_cmd(gpu_cmd)
 
                 # 1a) Missing thread ise retry
-                if rc != 0 and "Missing thread" in output:
-                    parts_retry = parts + ["--thread", "8000"]
-                    cmd_retry = " ".join(parts_retry)
-                    rc, output = self._run_cmd(cmd_retry)
+                if rc != 0 and "Missing thread" in (output or ""):
+                    gpu_cmd_retry = list(gpu_cmd)
+                    try:
+                        idx = gpu_cmd_retry.index("--thread")
+                        gpu_cmd_retry[idx + 1] = "8000"
+                    except (ValueError, IndexError):
+                        gpu_cmd_retry.extend(["--thread", "8000"])
+                    rc, output = self._run_cmd(gpu_cmd_retry)
 
                 # 1b) Segfault algılandıysa hemen CPU fallback dene (eğer açıksa)
-                segfault_detected = rc != 0 and ("Segmentation fault" in output or "core dumped" in output)
-                if segfault_detected and cpu_fallback and shutil.which("vina"):
+                segfault_detected = rc != 0 and output and ("Segmentation fault" in output or "core dumped" in output)
+                if segfault_detected and cpu_fallback and vina_path:
                     print(f"Segfault algılandı {lig.name} için, CPU Vina'ya geçiliyor.")
-                    # AutoDock Vina (CPU) komutu - GPU spesifik flag'ler kaldırıldı
-                    vina_parts = [
-                        "vina",
-                        "--receptor", shlex.quote(str(receptor)),
-                        "--ligand",   shlex.quote(str(lig)),
+                    vina_cmd = [
+                        vina_path,
+                        "--receptor", str(receptor),
+                        "--ligand", str(lig),
                         "--center_x", str(center[0]),
                         "--center_y", str(center[1]),
                         "--center_z", str(center[2]),
-                        "--size_x",   str(size[0]),
-                        "--size_y",   str(size[1]),
-                        "--size_z",   str(size[2]),
-                        "--out", shlex.quote(str(out_pdbqt)),
+                        "--size_x", str(size[0]),
+                        "--size_y", str(size[1]),
+                        "--size_z", str(size[2]),
+                        "--out", str(out_pdbqt),
                     ]
-                    rc, output = self._run_cmd(" ".join(vina_parts))
+                    rc, output = self._run_cmd(vina_cmd)
                 # Diğer hatalar için de CPU fallback dene (eğer segfault değilse ve açıksa)
-                elif rc != 0 and cpu_fallback and shutil.which("vina"):
-                    # AutoDock Vina (CPU) komutu - GPU spesifik flag'ler kaldırıldı
-                    vina_parts = [
-                        "vina",
-                        "--receptor", shlex.quote(str(receptor)),
-                        "--ligand",   shlex.quote(str(lig)),
+                elif rc != 0 and cpu_fallback and vina_path:
+                    vina_cmd = [
+                        vina_path,
+                        "--receptor", str(receptor),
+                        "--ligand", str(lig),
                         "--center_x", str(center[0]),
                         "--center_y", str(center[1]),
                         "--center_z", str(center[2]),
-                        "--size_x",   str(size[0]),
-                        "--size_y",   str(size[1]),
-                        "--size_z",   str(size[2]),
-                        "--out", shlex.quote(str(out_pdbqt)),
+                        "--size_x", str(size[0]),
+                        "--size_y", str(size[1]),
+                        "--size_z", str(size[2]),
+                        "--out", str(out_pdbqt),
                     ]
-                    rc, output = self._run_cmd(" ".join(vina_parts))
+                    rc, output = self._run_cmd(vina_cmd)
 
                 if rc != 0:
                     failed += 1
-                    # stderr/stdout kaydet
-                    try:
-                        err_txt.write_text(output or "")
-                    except Exception:
-                        pass
+                    if output:
+                        try:
+                            err_txt.write_text(output)
+                        except Exception:
+                            pass
                     msg = (output or "").strip() or f"Exit code {rc}"
                     print(f"Docking failed for {lig.name}: {msg}")
                 else:
-                    try:
-                        log_txt.write_text(output or "")
-                    except Exception:
-                        pass
-
                     if not out_pdbqt.exists():
                         failed += 1
                         msg = "Çıktı PDBQT dosyası oluşturulmadı."
                         print(f"Docking failed for {lig.name}: {msg}")
-                        try:
-                            err_txt.write_text((output or "") + "\n" + msg)
-                        except Exception:
-                            pass
+                        if output:
+                            try:
+                                err_txt.write_text(f"{output}\n{msg}")
+                            except Exception:
+                                pass
                         processed += 1
                         self.sig_progress.emit(processed, total)
                         continue
 
-                    affinity, pose = _extract_affinity_from_pdbqt(out_pdbqt)
-                    if affinity is None:
-                        affinity = _extract_affinity_from_text(output)
-                    if pose is None:
-                        pose = _extract_pose_from_text(output)
-                    if affinity is None:
-                        affinity = 0.0
-                    pose = pose or 1
+                    pose_details = _extract_pose_details(out_pdbqt)
+                    if not pose_details:
+                        best_aff, best_pose = _extract_affinity_from_pdbqt(out_pdbqt)
+                        if best_aff is None:
+                            best_aff = _extract_affinity_from_text(output)
+                        if best_pose is None:
+                            best_pose = _extract_pose_from_text(output)
+                        if best_aff is None:
+                            best_aff = 0.0
+                        best_pose = best_pose or 1
+                        pose_details = [(best_pose, float(best_aff))]
+                    pose_details.sort(key=lambda x: x[0])
 
-                    self.sig_result_row.emit(lig.name, affinity, pose, str(out_pdbqt))
+                    ligand_pose_dir = poses_root / lig.stem
+                    if ligand_pose_dir.exists():
+                        shutil.rmtree(ligand_pose_dir)
+                    pose_files = _split_pdbqt_models_py(out_pdbqt, ligand_pose_dir)
+                    if not pose_files:
+                        pose_files = [out_pdbqt]
+
+                    fallback_affinity = pose_details[0][1] if pose_details else 0.0
+                    for idx, pose_file in enumerate(pose_files, start=1):
+                        if idx - 1 < len(pose_details):
+                            pose_idx, affinity = pose_details[idx - 1]
+                        else:
+                            pose_idx, affinity = idx, fallback_affinity
+                        self.sig_result_row.emit(lig.name, float(affinity), int(pose_idx), str(pose_file))
                     success += 1
 
                 processed += 1

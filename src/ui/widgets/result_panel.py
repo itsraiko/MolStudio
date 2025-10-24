@@ -1,4 +1,11 @@
-from PySide6.QtWidgets import QWidget, QVBoxLayout, QTableWidget, QTableWidgetItem, QPushButton
+from PySide6.QtWidgets import (
+    QWidget,
+    QVBoxLayout,
+    QTableWidget,
+    QTableWidgetItem,
+    QPushButton,
+    QAbstractItemView,
+)
 from PySide6.QtCore import Signal
 
 class ResultPanel(QWidget):
@@ -18,6 +25,8 @@ class ResultPanel(QWidget):
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.verticalHeader().setVisible(False)
         self.table.setAlternatingRowColors(True)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         layout.addWidget(self.table)
 
         self.btn_sort = QPushButton("Skora Göre Sırala (En İyi → En Kötü)")
@@ -25,6 +34,7 @@ class ResultPanel(QWidget):
 
         self.btn_sort.clicked.connect(self.sort_by_affinity)
         self.table.cellClicked.connect(self.on_select)
+        self.table.itemSelectionChanged.connect(self.on_selection_changed)
 
     def set_receptor_path(self, path: str):
         self._receptor_path = path
@@ -38,6 +48,8 @@ class ResultPanel(QWidget):
         row = self.table.rowCount()
         self.table.insertRow(row)
         self._write_row(row, self.data[row])
+        if row == 0:
+            self.table.selectRow(0)
 
     def sort_by_affinity(self):
         if not self.data:
@@ -48,8 +60,19 @@ class ResultPanel(QWidget):
         self.table.setRowCount(len(self.data))
         for row, entry in enumerate(self.data):
             self._write_row(row, entry)
+        if self.data:
+            self.table.selectRow(0)
 
     def on_select(self, row, col):
+        self.table.selectRow(row)
+
+    def on_selection_changed(self):
+        indexes = self.table.selectionModel().selectedRows()
+        if not indexes:
+            return
+        self._emit_selected_row(indexes[0].row())
+
+    def _emit_selected_row(self, row: int):
         if not self._receptor_path or row >= len(self.data):
             return
         ligand_path = self.data[row][3]
