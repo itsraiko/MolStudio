@@ -158,7 +158,7 @@ class MainWindow(QMainWindow):
 
     def update_viewers(self, receptor_path, ligand_path):
         self.viewer3d.show_complex(receptor_path, ligand_path)
-        self.viewer2d.show_ligand(ligand_path)
+        self.viewer2d.show_interaction_map(receptor_path, ligand_path)
 
     def on_progress(self, processed: int, total: int):
         if total <= 0:

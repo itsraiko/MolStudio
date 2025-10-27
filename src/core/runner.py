@@ -3,6 +3,7 @@ from pathlib import Path
 import subprocess
 import shutil
 import re
+import shlex
 from typing import Sequence
 
 # ---------- Yardımcılar ----------
@@ -82,9 +83,20 @@ def _split_pdbqt_models_py(input_path: Path, out_dir: Path) -> list[Path]:
                 txt = f"MODEL        {model_idx}\n" + txt + "\nENDMDL\n"
             out_p.write_text(txt)
             out.append(out_p)
-    except Exception as e:
-        print(f"Split error for {input_path.name}: {e}")
+    except Exception:
+        return out
     return out
+
+def _append_error_log(path: Path, message: str) -> None:
+    text = message.rstrip("\n")
+    if not text:
+        return
+    try:
+        with path.open("a", encoding="utf-8") as fh:
+            fh.write(text)
+            fh.write("\n")
+    except Exception:
+        pass
 
 def _expand_ligand_to_models(p: Path, scratch_dir: Path) -> list[Path]:
     if not _has_multi_model_pdbqt(p):
@@ -347,7 +359,7 @@ class DockWorker(QObject):
                 # 1b) Segfault algılandıysa hemen CPU fallback dene (eğer açıksa)
                 segfault_detected = rc != 0 and output and ("Segmentation fault" in output or "core dumped" in output)
                 if segfault_detected and cpu_fallback and vina_path:
-                    print(f"Segfault algılandı {lig.name} için, CPU Vina'ya geçiliyor.")
+                    _append_error_log(err_txt, f"Segfault algılandı {lig.name} için, CPU Vina'ya geçiliyor.")
                     vina_cmd = [
                         vina_path,
                         "--receptor", str(receptor),
@@ -385,15 +397,16 @@ class DockWorker(QObject):
                         except Exception:
                             pass
                     msg = (output or "").strip() or f"Exit code {rc}"
-                    print(f"Docking failed for {lig.name}: {msg}")
+                    _append_error_log(err_txt, f"{lig.name}: {msg}")
                 else:
                     if not out_pdbqt.exists():
                         failed += 1
                         msg = "Çıktı PDBQT dosyası oluşturulmadı."
-                        print(f"Docking failed for {lig.name}: {msg}")
-                        if output:
+                        _append_error_log(err_txt, f"{lig.name}: {msg}")
+                        combined_output = "\n".join(part for part in (output, msg) if part)
+                        if combined_output:
                             try:
-                                err_txt.write_text(f"{output}\n{msg}")
+                                err_txt.write_text(combined_output)
                             except Exception:
                                 pass
                         processed += 1
@@ -416,8 +429,11 @@ class DockWorker(QObject):
                     ligand_pose_dir = poses_root / lig.stem
                     if ligand_pose_dir.exists():
                         shutil.rmtree(ligand_pose_dir)
-                    pose_files = _split_pdbqt_models_py(out_pdbqt, ligand_pose_dir)
-                    if not pose_files:
+                    if len(pose_details) > 1:
+                        pose_files = _split_pdbqt_models_py(out_pdbqt, ligand_pose_dir)
+                        if not pose_files:
+                            pose_files = [out_pdbqt]
+                    else:
                         pose_files = [out_pdbqt]
 
                     fallback_affinity = pose_details[0][1] if pose_details else 0.0

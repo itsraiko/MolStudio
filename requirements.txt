@@ -1,6 +1,5 @@
 PySide6>=6.6
 py3Dmol
-rdkit-pypi
 numpy
 pandas
-
+pandamap>=4.1.0

@@ -1,4 +1,4 @@
-from PySide6.QtWidgets import QWidget, QVBoxLayout
+from PySide6.QtWidgets import QWidget, QVBoxLayout, QPushButton, QFileDialog, QMessageBox
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWebEngineCore import QWebEngineSettings
 from PySide6.QtCore import QUrl
@@ -19,13 +19,16 @@ class Viewer3D(QWidget):
         super().__init__()
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
+        layout.setSpacing(6)
+        self.btn_save = QPushButton("3D Görüntüyü Kaydet")
+        layout.addWidget(self.btn_save)
         self.web = QWebEngineView()
         settings = self.web.settings()
         settings.setAttribute(QWebEngineSettings.LocalContentCanAccessFileUrls, True)
         settings.setAttribute(QWebEngineSettings.LocalContentCanAccessRemoteUrls, True)
         layout.addWidget(self.web)
         self._js_url = _default_js_url()
+        self.btn_save.clicked.connect(self.save_screenshot)
 
     def show_complex(self, receptor_path: str, ligand_path: str):
         # Dosyaları oku
@@ -68,3 +71,21 @@ class Viewer3D(QWidget):
         static_dir = Path(__file__).resolve().parent.parent / "static"
         base_url = QUrl.fromLocalFile(str(static_dir) + "/")
         self.web.setHtml(html, base_url)
+
+    def save_screenshot(self):
+        pixmap = self.web.grab()
+        if pixmap.isNull():
+            QMessageBox.warning(self, "Kaydetme Hatası", "Görüntü alınamadı.")
+            return
+        filename, _ = QFileDialog.getSaveFileName(
+            self,
+            "3D Görüntüyü Kaydet",
+            "complex_3d.png",
+            "PNG Dosyaları (*.png);;JPEG Dosyaları (*.jpg *.jpeg);;Tüm Dosyalar (*)",
+        )
+        if not filename:
+            return
+        if pixmap.save(filename):
+            QMessageBox.information(self, "Kaydedildi", "3D görüntü kaydedildi.")
+        else:
+            QMessageBox.warning(self, "Kaydetme Hatası", "Dosya kaydedilemedi.")
