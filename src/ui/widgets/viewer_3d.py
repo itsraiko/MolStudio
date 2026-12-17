@@ -1,9 +1,29 @@
-from PySide6.QtWidgets import QWidget, QVBoxLayout, QPushButton, QFileDialog, QMessageBox
-from PySide6.QtWebEngineWidgets import QWebEngineView
-from PySide6.QtWebEngineCore import QWebEngineSettings
-from PySide6.QtCore import QUrl
+from PySide6.QtWidgets import (
+    QWidget, QVBoxLayout, QPushButton, QFileDialog, QMessageBox, QLabel
+)
+from PySide6.QtCore import QUrl, Qt
 from pathlib import Path
-import py3Dmol
+
+# QtWebEngine PySide6'nin ayri bir parcasi (PySide6-Addons); yalnizca
+# PySide6-Essentials kurulu bir ortamda yok. Eskiden bu, arayuzun tamami
+# acilmadan ImportError ile dusmesine yol aciyordu -- docking ve MD'nin
+# 3D goruntuleyiciye ihtiyaci olmadigi halde. Simdi eksikse yerine bir
+# aciklama konuyor, geri kalan arayuz calisiyor.
+try:
+    from PySide6.QtWebEngineWidgets import QWebEngineView
+    from PySide6.QtWebEngineCore import QWebEngineSettings
+    WEBENGINE_ERROR = ""
+except Exception as _e:          # ImportError ya da eksik sistem kutuphanesi
+    QWebEngineView = None
+    QWebEngineSettings = None
+    WEBENGINE_ERROR = str(_e)
+
+try:
+    import py3Dmol
+except Exception as _e:
+    py3Dmol = None
+    if not WEBENGINE_ERROR:
+        WEBENGINE_ERROR = str(_e)
 
 
 def _default_js_url() -> str:
@@ -22,6 +42,24 @@ class Viewer3D(QWidget):
         layout.setSpacing(6)
         self.btn_save = QPushButton("3D Görüntüyü Kaydet")
         layout.addWidget(self.btn_save)
+
+        self.web = None
+        if QWebEngineView is None or py3Dmol is None:
+            self.btn_save.setEnabled(False)
+            msg = QLabel(
+                "3D görüntüleyici kapalı.\n\n"
+                "QtWebEngine ya da py3Dmol bulunamadı:\n"
+                f"{WEBENGINE_ERROR}\n\n"
+                "Kurmak için:\n"
+                "    pip install PySide6-Addons py3Dmol\n\n"
+                "Docking, AlphaFold3, MM-GBSA ve MD bundan etkilenmez."
+            )
+            msg.setWordWrap(True)
+            msg.setAlignment(Qt.AlignCenter)
+            msg.setStyleSheet("color: palette(mid);")
+            layout.addWidget(msg, 1)
+            return
+
         self.web = QWebEngineView()
         settings = self.web.settings()
         settings.setAttribute(QWebEngineSettings.LocalContentCanAccessFileUrls, True)
@@ -31,6 +69,8 @@ class Viewer3D(QWidget):
         self.btn_save.clicked.connect(self.save_screenshot)
 
     def show_complex(self, receptor_path: str, ligand_path: str):
+        if self.web is None:
+            return
         # Dosyaları oku
         try:
             with open(receptor_path, "r") as f:
@@ -73,6 +113,8 @@ class Viewer3D(QWidget):
         self.web.setHtml(html, base_url)
 
     def save_screenshot(self):
+        if self.web is None:
+            return
         pixmap = self.web.grab()
         if pixmap.isNull():
             QMessageBox.warning(self, "Kaydetme Hatası", "Görüntü alınamadı.")

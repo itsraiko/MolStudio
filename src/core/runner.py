@@ -264,292 +264,286 @@ def _extract_pose_from_text(text: str) -> int | None:
 class DockWorker(QObject):
     sig_result_row = Signal(str, float, int, str)
     sig_finished = Signal(bool, str)
-    sig_progress = Signal(int, int)  # processed, total
+    sig_progress = Signal(int, int)   # işlenen, toplam
+    sig_log = Signal(str)             # canlı çıktı satırı
 
     def __init__(self, params: dict):
         super().__init__()
         self.params = params
+        self._cancel = False
 
-    def _run_cmd(self, cmd: Sequence[str]) -> tuple[int, str]:
-        """Komutu çalıştır, birleşik stderr+stdout döndür."""
-        proc = subprocess.run(list(cmd), text=True, capture_output=True)
-        combined = "\n".join(part for part in (proc.stderr, proc.stdout) if part)
-        return proc.returncode, combined
+    def cancel(self) -> None:
+        self._cancel = True
+
+    # -- yardımcılar ----------------------------------------------------
+
+    def _log(self, msg: str) -> None:
+        self.sig_log.emit(msg.rstrip("\n"))
+
+    def _stream_cmd(self, cmd: Sequence[str], log_file: Path,
+                    on_line=None) -> int:
+        """
+        Komutu çalıştır, çıktısını satır satır hem log dosyasına hem de
+        arayüze ver.
+
+        Toplu bir subprocess.run yerine akış kullanmanın nedeni: bir
+        kütüphane taraması dakikalarca sürüyor ve bitmeden hiçbir şey
+        göstermeyen bir arayüz, çalışmayan bir arayüzden ayırt edilemiyor.
+        """
+        self._log("$ " + " ".join(shlex.quote(c) for c in cmd))
+        try:
+            proc = subprocess.Popen(
+                list(cmd), text=True, bufsize=1,
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            )
+        except FileNotFoundError:
+            self._log(f"HATA: çalıştırılabilir dosya bulunamadı: {cmd[0]}")
+            return 127
+        except Exception as e:
+            self._log(f"HATA: başlatılamadı: {e}")
+            return 1
+
+        with log_file.open("a", encoding="utf-8", errors="ignore") as fh:
+            assert proc.stdout is not None
+            for line in proc.stdout:
+                fh.write(line)
+                stripped = line.rstrip("\n")
+                if stripped:
+                    self._log(stripped)
+                if on_line:
+                    on_line(stripped)
+                if self._cancel:
+                    proc.terminate()
+                    self._log("iptal edildi")
+                    break
+        return proc.wait()
+
+    # -- ana akış -------------------------------------------------------
 
     def run(self):
         try:
-            bin_path = Path(self.params["vina_cuda_bin"]).expanduser()
-            receptor = Path(self.params["receptor"]).expanduser()
-            lig_dir = Path(self.params["ligand_dir"]).expanduser()
-            center = self.params["center"]
-            size = self.params["size"]
-            cpu_fallback = bool(self.params.get("cpu_fallback", True))
+            self._run()
+        except Exception as e:
+            self.sig_finished.emit(False, f"Hata: {e}")
 
-            out_dir = lig_dir / "_docking_out"
-            out_dir.mkdir(exist_ok=True)
-            split_dir = out_dir / "_split_models"
-            split_dir.mkdir(exist_ok=True)
-            poses_root = out_dir / "_poses"
-            if poses_root.exists():
-                shutil.rmtree(poses_root)
-            poses_root.mkdir(exist_ok=True)
+    def _run(self):
+        p = self.params
+        bin_path = Path(p["vina_bin"]).expanduser()
+        receptor = Path(p["receptor"]).expanduser()
+        lig_dir = Path(p["ligand_dir"]).expanduser()
+        center = p["center"]
+        size = p["size"]
 
-            # Ligand listesi (multi-MODEL ise ayır)
-            ligands = []
-            for p in sorted(lig_dir.iterdir()):
-                if _is_valid_ligand_file(p, receptor):
-                    ligands.extend(_expand_ligand_to_models(p, split_dir))
+        if not bin_path.is_file():
+            self.sig_finished.emit(False, f"vina_aco bulunamadı: {bin_path}")
+            return
+        if not receptor.is_file():
+            self.sig_finished.emit(False, f"Reseptör bulunamadı: {receptor}")
+            return
 
-            if not ligands:
-                self.sig_progress.emit(0, 0)
-                self.sig_finished.emit(False, "Ligand klasöründe uygun .pdbqt dosyası bulunamadı (receptor/çıktı dosyaları hariç).")
-                return
+        out_dir = lig_dir / "_docking_out"
+        out_dir.mkdir(exist_ok=True)
+        split_dir = out_dir / "_split_models"
+        split_dir.mkdir(exist_ok=True)
+        poses_root = out_dir / "_poses"
+        if poses_root.exists():
+            shutil.rmtree(poses_root)
+        poses_root.mkdir(exist_ok=True)
+        run_log = out_dir / "vina_aco.log"
+        try:
+            run_log.unlink()
+        except OSError:
+            pass
 
-            success = 0
-            failed  = 0
-            total = len(ligands)
-            processed = 0
-            results_buffer: list[tuple[str, float, int, str]] = []  # buffer rows, emit after docking ends
-            self.sig_progress.emit(processed, total)
+        # ---- ligand listesi (çoklu MODEL içerenler ayrılır) ----
+        ligands: list[Path] = []
+        for f in sorted(lig_dir.iterdir()):
+            if _is_valid_ligand_file(f, receptor):
+                ligands.extend(_expand_ligand_to_models(f, split_dir))
 
-            def collect_results(lig_path: Path, out_pdbqt: Path, aux_text: str | None) -> bool:
-                pose_details = _extract_pose_details(out_pdbqt)
-                if not pose_details:
-                    best_aff, best_pose = _extract_affinity_from_pdbqt(out_pdbqt)
-                    if best_aff is None:
-                        best_aff = _extract_affinity_from_text(aux_text or "")
-                    if best_pose is None:
-                        best_pose = _extract_pose_from_text(aux_text or "")
-                    if best_aff is None:
-                        best_aff = 0.0
-                    best_pose = best_pose or 1
-                    pose_details = [(best_pose, float(best_aff))]
-                if not pose_details:
-                    return False
-                pose_details.sort(key=lambda x: x[0])
+        if not ligands:
+            self.sig_progress.emit(0, 0)
+            self.sig_finished.emit(
+                False,
+                "Ligand klasöründe uygun .pdbqt dosyası bulunamadı "
+                "(reseptör ve _out dosyaları hariç tutulur).",
+            )
+            return
 
-                ligand_pose_dir = poses_root / lig_path.stem
-                if ligand_pose_dir.exists():
-                    shutil.rmtree(ligand_pose_dir)
-                if len(pose_details) > 1:
-                    pose_files = _split_pdbqt_models_py(out_pdbqt, ligand_pose_dir)
-                    if not pose_files:
-                        pose_files = [out_pdbqt]
-                else:
-                    pose_files = [out_pdbqt]
+        total = len(ligands)
+        self.sig_progress.emit(0, total)
+        self._log(f"{total} ligand bulundu.")
 
-                fallback_affinity = pose_details[0][1] if pose_details else 0.0
-                for idx, pose_file in enumerate(pose_files, start=1):
-                    if idx - 1 < len(pose_details):
-                        pose_idx, affinity = pose_details[idx - 1]
-                    else:
-                        pose_idx, affinity = idx, fallback_affinity
-                    results_buffer.append((lig_path.name, float(affinity), int(pose_idx), str(pose_file)))
-                return True
+        # ---- arama kutusu: config dosyası ----
+        # Kutuyu komut satırında değil config'te vermek, kullanıcının aynı
+        # kutuyu terminalde birebir tekrar edebilmesini sağlıyor.
+        box = out_dir / "box.txt"
+        box.write_text(
+            f"center_x = {center[0]}\n"
+            f"center_y = {center[1]}\n"
+            f"center_z = {center[2]}\n"
+            f"size_x = {size[0]}\n"
+            f"size_y = {size[1]}\n"
+            f"size_z = {size[2]}\n"
+        )
 
-            vina_path = shutil.which("vina") if cpu_fallback else None
+        # ---- ligandları tek bir dizine topla ----
+        # Vina-ACO reseptörü bir kez okuyup ızgaraları bir kez kuruyor;
+        # bütün ligandları tek çağrıda vermek bu yüzden ligand başına
+        # ayrı çağrıdan çok daha hızlı.
+        stage_dir = out_dir / "_batch_ligands"
+        if stage_dir.exists():
+            shutil.rmtree(stage_dir)
+        stage_dir.mkdir(parents=True, exist_ok=True)
 
-            stage_dir = out_dir / "_batch_ligands"
-            if stage_dir.exists():
-                shutil.rmtree(stage_dir)
-            stage_dir.mkdir(parents=True, exist_ok=True)
-
-            gpu_out_dir = out_dir / "_gpu_raw"
-            if gpu_out_dir.exists():
-                shutil.rmtree(gpu_out_dir)
-            gpu_out_dir.mkdir(parents=True, exist_ok=True)
-
-            staged_info: list[tuple[Path, Path | None]] = []
-            for lig in ligands:
-                err_txt = out_dir / f"{lig.stem}.stderr.txt"
-                if err_txt.exists():
-                    try:
-                        err_txt.unlink()
-                    except Exception:
-                        pass
-                existing_out = gpu_out_dir / f"{lig.stem}_out.pdbqt"
-                if existing_out.exists():
-                    try:
-                        existing_out.unlink()
-                    except Exception:
-                        pass
-                final_out = out_dir / f"{lig.stem}_out.pdbqt"
-                if final_out.exists():
-                    try:
-                        final_out.unlink()
-                    except Exception:
-                        pass
-                stage_path = stage_dir / lig.name
-                if stage_path.exists():
-                    try:
-                        if stage_path.is_dir():
-                            shutil.rmtree(stage_path)
-                        else:
-                            stage_path.unlink()
-                    except Exception:
-                        pass
-                staged_ok = False
+        staged: dict[str, Path] = {}       # çıktı kökü -> özgün ligand
+        for lig in ligands:
+            stage_path = stage_dir / lig.name
+            try:
+                os.symlink(lig, stage_path)
+            except (OSError, NotImplementedError):
                 try:
-                    os.symlink(lig, stage_path)
-                    staged_ok = True
-                except (OSError, NotImplementedError):
-                    try:
-                        shutil.copy2(lig, stage_path)
-                        staged_ok = True
-                    except Exception as staging_err:
-                        _append_error_log(err_txt, f"{lig.name}: GPU öncesi staging başarısız ({staging_err}). CPU fallback denenecek.")
-                staged_info.append((lig, stage_path if staged_ok else None))
-
-            gpu_cmd = [
-                str(bin_path),
-                "--receptor", str(receptor),
-                "--center_x", str(center[0]),
-                "--center_y", str(center[1]),
-                "--center_z", str(center[2]),
-                "--size_x", str(size[0]),
-                "--size_y", str(size[1]),
-                "--size_z", str(size[2]),
-                "--ligand_directory", str(stage_dir),
-                "--output_directory", str(gpu_out_dir),
-                "--opencl_binary_path", "/home/alican/Vina-GPU-2.1/QuickVina2-GPU-2.1",
-                "--thread", "5000",
-            ]
-
-            rc, output = self._run_cmd(gpu_cmd)
-
-            if rc != 0 and "Missing thread" in (output or ""):
-                gpu_cmd_retry = list(gpu_cmd)
-                try:
-                    idx = gpu_cmd_retry.index("--thread")
-                    gpu_cmd_retry[idx + 1] = "8000"
-                except (ValueError, IndexError):
-                    gpu_cmd_retry.extend(["--thread", "8000"])
-                rc, output = self._run_cmd(gpu_cmd_retry)
-
-            batch_log = out_dir / "gpu_batch.stderr.txt"
-            if output:
-                try:
-                    batch_log.write_text(output)
-                except Exception:
-                    pass
-
-            missing_for_fallback: list[tuple[Path, Path]] = []
-
-            for lig, staged in staged_info:
-                err_txt = out_dir / f"{lig.stem}.stderr.txt"
-                if staged is None:
-                    missing_for_fallback.append((lig, err_txt))
+                    shutil.copy2(lig, stage_path)
+                except Exception as e:
+                    self._log(f"UYARI: {lig.name} hazırlanamadı ({e})")
                     continue
+            staged[stage_path.stem] = lig
 
-                out_name = f"{Path(staged).stem}_out.pdbqt"
-                gpu_out_file = gpu_out_dir / out_name
-                final_out = out_dir / out_name
+        raw_dir = out_dir / "_raw_poses"
+        if raw_dir.exists():
+            shutil.rmtree(raw_dir)
+        raw_dir.mkdir(parents=True, exist_ok=True)
 
-                if gpu_out_file.exists():
-                    try:
-                        if final_out.exists():
-                            final_out.unlink()
-                    except Exception:
-                        pass
-                    try:
-                        shutil.move(gpu_out_file, final_out)
-                    except Exception:
-                        try:
-                            shutil.copy2(gpu_out_file, final_out)
-                        except Exception:
-                            _append_error_log(err_txt, f"{lig.name}: GPU çıktısı taşınamadı.")
-                            missing_for_fallback.append((lig, err_txt))
-                            continue
+        # ---- komut ----
+        search = p.get("search", "aco")
+        cmd = [
+            str(bin_path),
+            "--receptor", str(receptor),
+            "--batch", str(stage_dir),
+            "--config", str(box),
+            "--dir", str(raw_dir),
+            "--search", search,
+            "--cpu", str(int(p.get("cpu", 0))),
+            "--num_modes", str(int(p.get("num_modes", 9))),
+            "--seed", str(int(p.get("seed", 0))),
+            "--scoring", str(p.get("scoring", "vina")),
+        ]
+        if search == "aco":
+            cmd += ["--aco_preset", str(p.get("aco_preset", "balanced"))]
+            variant = p.get("aco_variant", "acor")
+            if variant:
+                cmd += ["--aco_variant", str(variant)]
+        exh = int(p.get("exhaustiveness", 0))
+        if exh > 0:
+            cmd += ["--exhaustiveness", str(exh)]
+        if int(p.get("max_evals", 0)) > 0:
+            cmd += ["--max_evals", str(int(p["max_evals"]))]
 
-                    if collect_results(lig, final_out, output):
-                        success += 1
-                    else:
-                        failed += 1
-                        _append_error_log(err_txt, f"{lig.name}: Sonuç dosyası yorumlanamadı.")
-                    processed += 1
-                    self.sig_progress.emit(processed, total)
+        # İlerleme: vina her ligand için bir "Performing docking" satırı
+        # basıyor; sayarak kaçıncı ligandda olduğumuzu biliyoruz.
+        state = {"n": 0}
+
+        def on_line(line: str) -> None:
+            if "Performing docking" in line:
+                state["n"] += 1
+                self.sig_progress.emit(min(state["n"], total), total)
+
+        rc = self._stream_cmd(cmd, run_log, on_line)
+        if self._cancel:
+            self.sig_finished.emit(False, "Docking iptal edildi.")
+            return
+
+        # ---- sonuçları topla ----
+        results_buffer: list[tuple[str, float, int, str]] = []
+        success = 0
+        failed = 0
+
+        def collect(lig_path: Path, out_pdbqt: Path, aux_text: str) -> bool:
+            pose_details = _extract_pose_details(out_pdbqt)
+            if not pose_details:
+                best_aff, best_pose = _extract_affinity_from_pdbqt(out_pdbqt)
+                if best_aff is None:
+                    best_aff = _extract_affinity_from_text(aux_text)
+                if best_aff is None:
+                    return False
+                pose_details = [(best_pose or 1, float(best_aff))]
+            pose_details.sort(key=lambda x: x[0])
+
+            ligand_pose_dir = poses_root / lig_path.stem
+            if ligand_pose_dir.exists():
+                shutil.rmtree(ligand_pose_dir)
+            if len(pose_details) > 1:
+                pose_files = _split_pdbqt_models_py(out_pdbqt, ligand_pose_dir) or [out_pdbqt]
+            else:
+                pose_files = [out_pdbqt]
+
+            fallback = pose_details[0][1]
+            for idx, pose_file in enumerate(pose_files, start=1):
+                if idx - 1 < len(pose_details):
+                    pose_idx, affinity = pose_details[idx - 1]
                 else:
-                    missing_for_fallback.append((lig, err_txt))
+                    pose_idx, affinity = idx, fallback
+                results_buffer.append(
+                    (lig_path.name, float(affinity), int(pose_idx), str(pose_file))
+                )
+            return True
 
-            if missing_for_fallback and cpu_fallback and not vina_path:
-                cpu_fallback = False  # CPU yolu seçili ancak sistemde bulunamadı
+        processed = 0
+        for stem, lig in staged.items():
+            raw_out = raw_dir / f"{stem}_out.pdbqt"
+            final_out = out_dir / f"{stem}_out.pdbqt"
+            err_txt = out_dir / f"{stem}.stderr.txt"
 
-            for lig, err_txt in missing_for_fallback:
-                out_pdbqt = out_dir / f"{lig.stem}_out.pdbqt"
-                if out_pdbqt.exists():
+            if raw_out.exists():
+                try:
+                    if final_out.exists():
+                        final_out.unlink()
+                    shutil.move(str(raw_out), str(final_out))
+                except Exception:
                     try:
-                        out_pdbqt.unlink()
-                    except Exception:
-                        pass
-
-                if cpu_fallback and vina_path:
-                    vina_cmd = [
-                        vina_path,
-                        "--receptor", str(receptor),
-                        "--ligand", str(lig),
-                        "--center_x", str(center[0]),
-                        "--center_y", str(center[1]),
-                        "--center_z", str(center[2]),
-                        "--size_x", str(size[0]),
-                        "--size_y", str(size[1]),
-                        "--size_z", str(size[2]),
-                        "--out", str(out_pdbqt),
-                    ]
-                    rc_cpu, cpu_output = self._run_cmd(vina_cmd)
-                    if rc_cpu == 0 and out_pdbqt.exists():
-                        if collect_results(lig, out_pdbqt, cpu_output):
-                            success += 1
-                        else:
-                            failed += 1
-                            _append_error_log(err_txt, f"{lig.name}: CPU sonucu yorumlanamadı.")
-                    else:
+                        shutil.copy2(raw_out, final_out)
+                    except Exception as e:
                         failed += 1
-                        msg = (cpu_output or "").strip() or f"Exit code {rc_cpu}"
-                        _append_error_log(err_txt, f"{lig.name}: CPU Vina başarısız. {msg}")
-                        if cpu_output:
-                            try:
-                                err_txt.write_text(cpu_output)
-                            except Exception:
-                                pass
+                        _append_error_log(err_txt, f"{lig.name}: çıktı taşınamadı ({e}).")
+                        processed += 1
+                        continue
+                if collect(lig, final_out, ""):
+                    success += 1
                 else:
                     failed += 1
-                    if rc != 0 and output:
-                        _append_error_log(err_txt, f"{lig.name}: GPU hatası, CPU fallback kapalı. {output.strip()}")
-                    else:
-                        _append_error_log(err_txt, f"{lig.name}: GPU çıktı dosyası bulunamadı.")
-
-                processed += 1
-                self.sig_progress.emit(processed, total)
-
-            try:
-                shutil.rmtree(stage_dir)
-            except Exception:
-                pass
-            try:
-                shutil.rmtree(gpu_out_dir)
-            except Exception:
-                pass
-
-            for lig_name, affinity, pose_idx, pose_path in results_buffer:
-                self.sig_result_row.emit(lig_name, affinity, pose_idx, pose_path)
-
-
-            # **Erken başarı mesajı yok**: bittiğinde özet ver
-            if success == 0:
-                self.sig_finished.emit(False, "Hiçbir docking başarıyla tamamlanamadı. Ayrıntı için *_stderr.txt dosyalarına bakınız.")
+                    _append_error_log(err_txt, f"{lig.name}: sonuç dosyası yorumlanamadı.")
             else:
-                summary = f"Docking tamamlandı. Başarılı: {success}, Başarısız: {failed}"
-                if rc != 0:
-                    summary += f"\nGPU komutu hata kodu: {rc}. Ayrıntı için gpu_batch.stderr.txt dosyasını inceleyin."
-                self.sig_finished.emit(True, summary)
+                failed += 1
+                _append_error_log(
+                    err_txt,
+                    f"{lig.name}: Vina-ACO çıktı üretmedi. Ayrıntı: {run_log.name}",
+                )
+            processed += 1
 
-        except Exception as e:
+        self.sig_progress.emit(total, total)
+
+        for name, affinity, pose_idx, pose_path in results_buffer:
+            self.sig_result_row.emit(name, affinity, pose_idx, pose_path)
+
+        # Ara dizinleri temizle; sonuçlar ve log kalır.
+        for d in (stage_dir, raw_dir):
             try:
-                if "processed" in locals() and "total" in locals():
-                    self.sig_progress.emit(processed, total)
+                shutil.rmtree(d)
             except Exception:
                 pass
-            self.sig_finished.emit(False, f"Hata: {e}")
+
+        if success == 0:
+            self.sig_finished.emit(
+                False,
+                "Hiçbir ligand için sonuç alınamadı.\n"
+                f"Çıkış kodu: {rc}. Ayrıntı: {run_log}",
+            )
+        else:
+            msg = f"Docking tamamlandı. Başarılı: {success}, Başarısız: {failed}"
+            if rc != 0:
+                msg += f"\nvina_aco çıkış kodu: {rc} — bkz. {run_log.name}"
+            self.sig_finished.emit(True, msg)
+
 
 # ---------- Koşucu ----------
 
@@ -557,6 +551,7 @@ class DockRunner(QObject):
     sig_result_row = Signal(str, float, int, str)
     sig_finished = Signal(bool, str)
     sig_progress = Signal(int, int)
+    sig_log = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -572,8 +567,17 @@ class DockRunner(QObject):
         self._worker.sig_result_row.connect(self.sig_result_row)
         self._worker.sig_finished.connect(self._on_finished)
         self._worker.sig_progress.connect(self.sig_progress)
+        self._worker.sig_log.connect(self.sig_log)
         self._thread.started.connect(self._worker.run)
         self._thread.start()
+
+    def cancel(self):
+        """Koşan docking'i durdur. İşçi akışın ortasında kendisi bakıyor."""
+        if self._worker:
+            self._worker.cancel()
+
+    def is_running(self) -> bool:
+        return bool(self._thread and self._thread.isRunning())
 
     def _on_finished(self, ok: bool, msg: str):
         try:

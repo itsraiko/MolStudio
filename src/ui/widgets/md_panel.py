@@ -1,0 +1,297 @@
+"""
+MD sekmesi: protein-ligand kompleksi, GROMACS + acpype.
+
+Kurulum sırası: ligand pozu → acpype (GAFF2/AM1-BCC) → pdb2gmx → topoloji
+birleştirme → kutu/çözücü/iyon → EM → NVT → NPT → üretim → analiz.
+
+Panel bir hesaplamayı doğrudan koşmaz; bir iş üretir ve kuyruğa atar. 20 ns'lik
+bir koşu bu dizüstünde saatler sürüyor, arayüzün o süre boyunca ayakta kalması
+gerekmemeli.
+"""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+from PySide6.QtCore import Signal
+from PySide6.QtWidgets import (
+    QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QGroupBox,
+    QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QSpinBox,
+    QVBoxLayout, QWidget,
+)
+
+from core import md
+from core.config import Config
+from core.jobs import JobManager
+from core.tools import find_acpype, find_gmx, find_obabel
+
+
+class MDPanel(QWidget):
+    job_created = Signal(str)
+
+    def __init__(self, config: Config, manager: JobManager):
+        super().__init__()
+        self.config = config
+        self.manager = manager
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(8, 8, 8, 8)
+        root.setSpacing(8)
+
+        # ---- sistem ----
+        gb = QGroupBox("Sistem")
+        form = QFormLayout(gb)
+        form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
+
+        self.ed_rec = QLineEdit(self.config.receptor)
+        self.ed_rec.setPlaceholderText("reseptör PDB")
+        btn_rec = QPushButton("Seç…")
+        r1 = QHBoxLayout(); r1.setContentsMargins(0, 0, 0, 0)
+        r1.addWidget(self.ed_rec); r1.addWidget(btn_rec)
+        form.addRow("Reseptör (PDB):", r1)
+
+        self.ed_lig = QLineEdit()
+        self.ed_lig.setPlaceholderText("docking pozu (.pdbqt) ya da .mol2 / .sdf")
+        btn_lig = QPushButton("Seç…")
+        r2 = QHBoxLayout(); r2.setContentsMargins(0, 0, 0, 0)
+        r2.addWidget(self.ed_lig); r2.addWidget(btn_lig)
+        form.addRow("Ligand pozu:", r2)
+
+        self.sp_charge = QSpinBox()
+        self.sp_charge.setRange(-10, 10)
+        self.sp_charge.setValue(0)
+        self.cb_auto_charge = QCheckBox("yükü dosyadan hesapla")
+        self.cb_auto_charge.setChecked(True)
+        self.cb_auto_charge.setToolTip(
+            "mol2'deki kısmi yüklerin toplamını en yakın tam sayıya yuvarlar. "
+            "Yük yanlışsa antechamber/sqm başka bir molekülü parametrize eder "
+            "ve bunu hiçbir yerde söylemez."
+        )
+        r3 = QHBoxLayout(); r3.setContentsMargins(0, 0, 0, 0)
+        r3.addWidget(self.cb_auto_charge); r3.addWidget(QLabel("net yük:"))
+        r3.addWidget(self.sp_charge); r3.addStretch()
+        form.addRow("Ligand yükü:", r3)
+
+        self.ed_resname = QLineEdit("LIG")
+        self.ed_resname.setMaxLength(3)
+        form.addRow("Ligand residü adı:", self.ed_resname)
+        root.addWidget(gb)
+
+        # ---- kuvvet alanı / kutu ----
+        gb2 = QGroupBox("Kuvvet alanı ve kutu")
+        f2 = QFormLayout(gb2)
+
+        self.cmb_ff = QComboBox()
+        self.cmb_ff.addItems(md.FORCE_FIELDS)
+        i = self.cmb_ff.findText(self.config.md_force_field)
+        self.cmb_ff.setCurrentIndex(i if i >= 0 else 0)
+        f2.addRow("Protein FF:", self.cmb_ff)
+
+        self.cmb_water = QComboBox()
+        self.cmb_water.addItems(md.WATER_MODELS)
+        j = self.cmb_water.findText(self.config.md_water)
+        self.cmb_water.setCurrentIndex(j if j >= 0 else 0)
+        f2.addRow("Su modeli:", self.cmb_water)
+
+        self.lbl_ff_note = QLabel(
+            "Ligand her durumda GAFF2 / AM1-BCC ile parametrize edilir (acpype). "
+            "Protein kuvvet alanı GROMACS'in kendi listesinden gelir; ff19SB stok "
+            "kurulumda yoktur."
+        )
+        self.lbl_ff_note.setWordWrap(True)
+        self.lbl_ff_note.setStyleSheet("color: palette(mid);")
+        f2.addRow("", self.lbl_ff_note)
+
+        self.cmb_box = QComboBox()
+        self.cmb_box.addItems(["dodecahedron", "cubic", "octahedron"])
+        self.sp_dist = QDoubleSpinBox(); self.sp_dist.setRange(0.5, 3.0)
+        self.sp_dist.setSingleStep(0.1); self.sp_dist.setValue(1.0); self.sp_dist.setSuffix(" nm")
+        self.sp_salt = QDoubleSpinBox(); self.sp_salt.setRange(0.0, 1.0)
+        self.sp_salt.setSingleStep(0.05); self.sp_salt.setValue(0.15); self.sp_salt.setSuffix(" M")
+        r4 = QHBoxLayout(); r4.setContentsMargins(0, 0, 0, 0)
+        r4.addWidget(self.cmb_box); r4.addWidget(QLabel("kenar:")); r4.addWidget(self.sp_dist)
+        r4.addWidget(QLabel("tuz:")); r4.addWidget(self.sp_salt); r4.addStretch()
+        f2.addRow("Kutu:", r4)
+        root.addWidget(gb2)
+
+        # ---- koşu ----
+        gb3 = QGroupBox("Koşu")
+        f3 = QFormLayout(gb3)
+
+        self.sp_ns = QDoubleSpinBox(); self.sp_ns.setRange(0.1, 10000)
+        self.sp_ns.setDecimals(1); self.sp_ns.setValue(float(self.config.md_ns))
+        self.sp_ns.setSuffix(" ns")
+        self.sp_temp = QDoubleSpinBox(); self.sp_temp.setRange(100, 500)
+        self.sp_temp.setValue(float(self.config.md_temp)); self.sp_temp.setSuffix(" K")
+        self.sp_nvt = QSpinBox(); self.sp_nvt.setRange(10, 10000)
+        self.sp_nvt.setValue(200); self.sp_nvt.setSuffix(" ps")
+        self.sp_npt = QSpinBox(); self.sp_npt.setRange(10, 20000)
+        self.sp_npt.setValue(500); self.sp_npt.setSuffix(" ps")
+        r5 = QHBoxLayout(); r5.setContentsMargins(0, 0, 0, 0)
+        r5.addWidget(QLabel("üretim:")); r5.addWidget(self.sp_ns)
+        r5.addWidget(QLabel("NVT:")); r5.addWidget(self.sp_nvt)
+        r5.addWidget(QLabel("NPT:")); r5.addWidget(self.sp_npt)
+        r5.addWidget(QLabel("T:")); r5.addWidget(self.sp_temp)
+        r5.addStretch()
+        f3.addRow("Süreler:", r5)
+
+        self.cb_gpu = QCheckBox("GPU kullan (-nb/-pme/-bonded gpu)")
+        self.cb_gpu.setChecked(bool(self.config.md_gpu))
+        self.sp_omp = QSpinBox(); self.sp_omp.setRange(1, 128)
+        self.sp_omp.setValue(min(int(self.config.md_ntomp), os.cpu_count() or 8))
+        self.cb_prep_only = QCheckBox("yalnızca sistemi hazırla (koşma)")
+        self.cb_prep_only.setToolTip(
+            "Topoloji, kutu, çözücü ve index üretilir; EM/NVT/NPT/üretim "
+            "koşulmaz. Sistemi başka bir makinede (örn. kümede) koşacaksanız."
+        )
+        r6 = QHBoxLayout(); r6.setContentsMargins(0, 0, 0, 0)
+        r6.addWidget(self.cb_gpu); r6.addWidget(QLabel("OpenMP iş parçacığı:"))
+        r6.addWidget(self.sp_omp); r6.addWidget(self.cb_prep_only); r6.addStretch()
+        f3.addRow("Donanım:", r6)
+
+        self.lbl_resume = QLabel(
+            "İş yarıda kalırsa aynı işi yeniden başlatmak kaldığı yerden devam eder: "
+            "tamamlanmış adımlar atlanır, üretim checkpoint'ten (-cpi) sürer."
+        )
+        self.lbl_resume.setWordWrap(True)
+        self.lbl_resume.setStyleSheet("color: palette(mid);")
+        f3.addRow("", self.lbl_resume)
+
+        self.btn_env = QPushButton("Ortamı denetle")
+        self.btn_run = QPushButton("MD başlat")
+        bar = QHBoxLayout(); bar.setContentsMargins(0, 0, 0, 0)
+        bar.addWidget(self.btn_env); bar.addStretch(); bar.addWidget(self.btn_run)
+        f3.addRow("", bar)
+        root.addWidget(gb3)
+        root.addStretch()
+
+        btn_rec.clicked.connect(self._pick_rec)
+        btn_lig.clicked.connect(self._pick_lig)
+        self.cb_auto_charge.toggled.connect(lambda on: self.sp_charge.setEnabled(not on))
+        self.sp_charge.setEnabled(False)
+        self.btn_env.clicked.connect(self._check_env)
+        self.btn_run.clicked.connect(self._start)
+
+    def _pick_rec(self):
+        p, _ = QFileDialog.getOpenFileName(self, "Reseptör PDB", "", "PDB (*.pdb *.ent)")
+        if p:
+            self.ed_rec.setText(p)
+
+    def _pick_lig(self):
+        p, _ = QFileDialog.getOpenFileName(
+            self, "Ligand pozu", "", "Ligand (*.pdbqt *.mol2 *.sdf *.pdb)"
+        )
+        if p:
+            self.ed_lig.setText(p)
+
+    def set_ligand(self, path: str):
+        self.ed_lig.setText(path)
+
+    def _check_env(self):
+        gmx = find_gmx(self.config.gmx_bin)
+        acp = find_acpype(self.config.acpype_env)
+        ob = find_obabel()
+        lines = []
+        for t in (gmx, acp, ob):
+            mark = "✓" if t.ok else "✗"
+            lines.append(f"{mark} {t.name}: {t.path or t.detail}"
+                         + (f"  ({t.version})" if t.version else "")
+                         + (f"  [{t.detail}]" if t.ok and t.detail else ""))
+        QMessageBox.information(self, "MD ortamı", "\n".join(lines))
+
+    def _start(self):
+        rec = Path(self.ed_rec.text().strip() or ".").expanduser()
+        lig = Path(self.ed_lig.text().strip() or ".").expanduser()
+        if not rec.is_file():
+            QMessageBox.warning(self, "Reseptör", "Geçerli bir reseptör PDB dosyası seçin.")
+            return
+        if rec.suffix.lower() == ".pdbqt":
+            QMessageBox.warning(
+                self, "Reseptör",
+                "pdb2gmx PDBQT okumaz: reseptörü PDB olarak verin."
+            )
+            return
+        if not lig.is_file():
+            QMessageBox.warning(self, "Ligand", "Geçerli bir ligand pozu seçin.")
+            return
+
+        gmx = find_gmx(self.config.gmx_bin)
+        if not gmx.ok:
+            QMessageBox.critical(self, "GROMACS", gmx.detail or "gmx bulunamadı.")
+            return
+        acp = find_acpype(self.config.acpype_env)
+        if not acp.ok:
+            QMessageBox.critical(
+                self, "acpype",
+                "acpype bulunamadı: ligandın GAFF2 topolojisi onsuz üretilemez.\n"
+                "Kurulum: pip install acpype (AmberTools ortamının içine)."
+            )
+            return
+        ob = find_obabel()
+        if lig.suffix.lower() in (".pdbqt", ".pdb") and not ob.ok:
+            QMessageBox.critical(
+                self, "OpenBabel",
+                "obabel bulunamadı: .pdbqt pozunu .mol2'ye çevirmek için gerekli."
+            )
+            return
+
+        self.config.gmx_bin = gmx.path
+        self.config.acpype_env = acp.path
+        self.config.md_force_field = self.cmb_ff.currentText()
+        self.config.md_water = self.cmb_water.currentText()
+        self.config.md_ns = self.sp_ns.value()
+        self.config.md_temp = self.sp_temp.value()
+        self.config.md_ntomp = self.sp_omp.value()
+        self.config.md_gpu = self.cb_gpu.isChecked()
+        self.config.save()
+
+        resname = (self.ed_resname.text().strip().upper() or "LIG")[:3]
+        md_ns = self.sp_ns.value()
+        temp = self.sp_temp.value()
+        nvt_ps = float(self.sp_nvt.value())
+        npt_ps = float(self.sp_npt.value())
+        charge = None if self.cb_auto_charge.isChecked() else self.sp_charge.value()
+        prep_only = self.cb_prep_only.isChecked()
+
+        def make_script(job_dir: Path) -> str:
+            md.render_mdp(
+                out_dir=job_dir,
+                temp=temp,
+                nvt_ps=nvt_ps,
+                npt_ps=npt_ps,
+                md_ns=md_ns,
+                xtc_grps="System",
+                tc_grps="Solute Solvent",
+            )
+            return md.build_script(
+                job_dir=job_dir,
+                gmx=gmx.path,
+                acpype=acp.path,
+                obabel=ob.path or "obabel",
+                receptor_pdb=str(rec),
+                ligand_pose=str(lig),
+                ligand_charge=charge,
+                resname=resname,
+                force_field=self.cmb_ff.currentText(),
+                water=self.cmb_water.currentText(),
+                box_dist=self.sp_dist.value(),
+                box_type=self.cmb_box.currentText(),
+                salt_conc=self.sp_salt.value(),
+                md_ns=md_ns,
+                nvt_ps=nvt_ps,
+                npt_ps=npt_ps,
+                temp=temp,
+                ntomp=self.sp_omp.value(),
+                gpu=self.cb_gpu.isChecked(),
+                prep_only=prep_only,
+            )
+
+        label = f"{lig.stem} · {'hazırlık' if prep_only else f'{md_ns:g} ns'}"
+        job = self.manager.create(
+            "md", label, make_script,
+            params={"receptor": str(rec), "ligand": str(lig), "ns": md_ns},
+        )
+        job.outdir = str(job.dir)
+        job.save()
+        job.start()
+        self.job_created.emit(job.job_id)

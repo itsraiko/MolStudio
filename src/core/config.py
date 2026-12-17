@@ -6,15 +6,44 @@ from pathlib import Path
 CONF_DIR = Path.home() / ".qvina_gui"
 CONF_PATH = CONF_DIR / "config.json"
 
+
 @dataclass
 class Config:
-    vina_cuda_bin: str = ""
+    # ---- docking (Vina-ACO) ----
+    vina_bin: str = ""              # vina_aco ikilisi
     receptor: str = ""
     ligand_dir: str = ""
     center: list[float] = None
     size: list[float] = None
-    gpu_id: int = 0
-    cpu_fallback: bool = True
+    search: str = "aco"             # aco | mc
+    aco_preset: str = "balanced"    # fast | balanced | accurate
+    aco_variant: str = "acor"       # acor | mmas
+    exhaustiveness: int = 0         # 0 -> vina_aco'nun kendi varsayılanı
+    num_modes: int = 9
+    cpu: int = 0                    # 0 -> bütün çekirdekler
+    seed: int = 0
+    scoring: str = "vina"           # vina | vinardo | ad4
+
+    # ---- harici araçlar ----
+    af3_dir: str = ""
+    amber_env: str = ""             # AmberTools içeren conda ortamı (ad ya da yol)
+    acpype_env: str = ""
+    gmx_bin: str = ""
+    obabel_bin: str = ""
+
+    # ---- MD varsayılanları ----
+    md_force_field: str = "amber99sb-ildn"
+    md_water: str = "tip3p"
+    md_ns: float = 20.0
+    md_temp: float = 300.0
+    md_ntomp: int = 8
+    md_gpu: bool = True
+
+    # ---- MM-GBSA varsayılanları ----
+    gbsa_parallel: int = 4
+
+    # ---- çalışma kökü ----
+    work_root: str = ""             # boşsa ~/.qvina_gui/work
 
     def __post_init__(self):
         if self.center is None:
@@ -25,8 +54,12 @@ class Config:
     @staticmethod
     def load() -> "Config":
         """
-        Eski config.json içinde exhaustiveness/num_modes kalsın diye
+        Eski config.json içinde artık kullanılmayan alanlar kalsın diye
         yüklerken yalnızca bilinen alanları alıyoruz (güvenli migrasyon).
+
+        `vina_cuda_bin` bilerek taşınmıyor: o bir QuickVina-GPU ikilisiydi,
+        Vina-ACO değil. Yolu sessizce `vina_bin`e kopyalamak, çalışmayacak
+        bir ikiliyi çalışır gibi göstermek olurdu.
         """
         try:
             if CONF_PATH.exists():
@@ -46,3 +79,9 @@ class Config:
             # UI'yi çökertmeyelim
             print(f"Config save error: {e}")
 
+    # ---- türetilmiş ----
+    @property
+    def work_dir(self) -> Path:
+        p = Path(self.work_root).expanduser() if self.work_root else CONF_DIR / "work"
+        p.mkdir(parents=True, exist_ok=True)
+        return p

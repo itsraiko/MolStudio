@@ -1,12 +1,13 @@
 from PySide6.QtWidgets import (
     QWidget, QFormLayout, QLineEdit, QPushButton, QFileDialog,
-    QHBoxLayout, QCheckBox, QComboBox, QDoubleSpinBox, QMessageBox
+    QHBoxLayout, QComboBox, QDoubleSpinBox, QSpinBox, QMessageBox, QLabel
 )
 from PySide6.QtCore import QLocale, Qt, QThread, QObject, Signal
 from pathlib import Path
-from core.gpu import query_gpus
+import os
 from core.config import Config
 from core.autosite import AutoSiteError, AutoSiteResult, detect_binding_site
+from core.vina_aco import find_vina_aco, ACO_PRESETS, PRESET_HINTS
 
 
 class ParamPanel(QWidget):
@@ -21,15 +22,16 @@ class ParamPanel(QWidget):
         form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
         self.setContentsMargins(4, 4, 4, 4)
 
-        # --- Vina-CUDA binary ---
-        self.ed_bin = QLineEdit(self.config.vina_cuda_bin)
+        # --- Vina-ACO binary ---
+        self.ed_bin = QLineEdit(self.config.vina_bin or find_vina_aco())
+        self.ed_bin.setPlaceholderText("…/Vina-ACO/bin/vina_aco")
         btn_bin = QPushButton("Seç…")
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(6)
         row.addWidget(self.ed_bin)
         row.addWidget(btn_bin)
-        form.addRow("Vina-CUDA Yolu:", row)
+        form.addRow("Vina-ACO Yolu:", row)
 
         # --- Receptor PDBQT ---
         self.ed_receptor = QLineEdit(self.config.receptor)
@@ -94,16 +96,74 @@ class ParamPanel(QWidget):
         auto_row.addStretch()
         form.addRow("AutoSite:", auto_row)
 
-        # --- GPU Selection & CPU fallback ---
-        gpus = query_gpus()
-        self.cmb_gpu = QComboBox()
-        self.cmb_gpu.addItems([f"GPU {g['id']}: {g['name']} ({g['mem']} MB)" for g in gpus] or ["GPU 0"])
-        self.cmb_gpu.setCurrentIndex(min(self.config.gpu_id, self.cmb_gpu.count() - 1))
+        # --- Arama algoritması (Vina-ACO) ---
+        self.cmb_search = QComboBox()
+        self.cmb_search.addItem("ACO — karınca kolonisi", "aco")
+        self.cmb_search.addItem("MC — Vina Monte Carlo (stok davranış)", "mc")
+        self.cmb_search.setCurrentIndex(0 if self.config.search == "aco" else 1)
+        form.addRow("Arama:", self.cmb_search)
 
-        self.cb_cpu_fallback = QCheckBox("GPU yoksa AutoDock Vina ile çalıştır")
-        self.cb_cpu_fallback.setChecked(self.config.cpu_fallback)
-        form.addRow("GPU:", self.cmb_gpu)
-        form.addRow("CPU Yedekleme:", self.cb_cpu_fallback)
+        self.cmb_preset = QComboBox()
+        for key, label in ACO_PRESETS:
+            self.cmb_preset.addItem(label, key)
+        i = self.cmb_preset.findData(self.config.aco_preset)
+        self.cmb_preset.setCurrentIndex(i if i >= 0 else 1)
+        self.lbl_preset_hint = QLabel(PRESET_HINTS.get(self.config.aco_preset, ""))
+        self.lbl_preset_hint.setWordWrap(True)
+        self.lbl_preset_hint.setStyleSheet("color: palette(mid);")
+        preset_col = QHBoxLayout()
+        preset_col.setContentsMargins(0, 0, 0, 0)
+        preset_col.addWidget(self.cmb_preset, 1)
+        form.addRow("ACO ön ayarı:", preset_col)
+        form.addRow("", self.lbl_preset_hint)
+
+        self.cmb_variant = QComboBox()
+        self.cmb_variant.addItem("ACO_R — çözüm arşivi (varsayılan)", "acor")
+        self.cmb_variant.addItem("MMAS — PLANTS benzeri, karşılaştırma için", "mmas")
+        j = self.cmb_variant.findData(self.config.aco_variant)
+        self.cmb_variant.setCurrentIndex(j if j >= 0 else 0)
+        form.addRow("ACO varyantı:", self.cmb_variant)
+
+        self.cmb_scoring = QComboBox()
+        self.cmb_scoring.addItems(["vina", "vinardo", "ad4"])
+        k = self.cmb_scoring.findText(self.config.scoring)
+        self.cmb_scoring.setCurrentIndex(k if k >= 0 else 0)
+        form.addRow("Skorlama:", self.cmb_scoring)
+
+        def intbox(lo, hi, val, suffix="", special=""):
+            sb = QSpinBox()
+            sb.setRange(lo, hi)
+            sb.setValue(val)
+            if suffix:
+                sb.setSuffix(suffix)
+            if special:
+                sb.setSpecialValueText(special)
+            return sb
+
+        ncpu = os.cpu_count() or 1
+        self.sp_cpu = intbox(0, 256, int(self.config.cpu), special=f"otomatik ({ncpu})")
+        self.sp_exh = intbox(0, 512, int(self.config.exhaustiveness), special="ön ayardan")
+        self.sp_modes = intbox(1, 99, int(self.config.num_modes))
+        self.sp_seed = intbox(0, 2_000_000_000, int(self.config.seed), special="rastgele")
+
+        row_run = QHBoxLayout()
+        row_run.setContentsMargins(0, 0, 0, 0)
+        row_run.setSpacing(6)
+        for lbl, w in (("CPU", self.sp_cpu), ("koloni", self.sp_exh),
+                       ("poz", self.sp_modes), ("tohum", self.sp_seed)):
+            row_run.addWidget(QLabel(lbl + ":"))
+            row_run.addWidget(w)
+        row_run.addStretch()
+        form.addRow("Koşu:", row_run)
+
+        self.sp_exh.setToolTip(
+            "ACO'da bu bağımsız koloni sayısıdır (Vina MC'deki anlamı değil); "
+            "0 bırakılırsa vina_aco kendi varsayılanını kullanır."
+        )
+
+        self.cmb_search.currentIndexChanged.connect(self._sync_search_mode)
+        self.cmb_preset.currentIndexChanged.connect(self._sync_preset_hint)
+        self._sync_search_mode()
 
         # --- Connections ---
         btn_bin.clicked.connect(self.pick_bin)
@@ -138,20 +198,26 @@ class ParamPanel(QWidget):
         lig = Path(self.ed_lig_dir.text()).expanduser()
 
         if not bin_path.exists():
-            return False, "Vina-CUDA yolu bulunamadı."
+            return False, "Vina-ACO yolu bulunamadı."
         if not rec.exists():
             return False, "Reseptör PDBQT bulunamadı."
         if not lig.exists():
             return False, "Ligand klasörü bulunamadı."
 
         # Kaydet
-        self.config.vina_cuda_bin = str(bin_path)
+        self.config.vina_bin = str(bin_path)
         self.config.receptor = str(rec)
         self.config.ligand_dir = str(lig)
         self.config.center = [self.cx.value(), self.cy.value(), self.cz.value()]
         self.config.size = [self.sx.value(), self.sy.value(), self.sz.value()]
-        self.config.gpu_id = self.cmb_gpu.currentIndex()
-        self.config.cpu_fallback = self.cb_cpu_fallback.isChecked()
+        self.config.search = self.cmb_search.currentData()
+        self.config.aco_preset = self.cmb_preset.currentData()
+        self.config.aco_variant = self.cmb_variant.currentData()
+        self.config.scoring = self.cmb_scoring.currentText()
+        self.config.cpu = self.sp_cpu.value()
+        self.config.exhaustiveness = self.sp_exh.value()
+        self.config.num_modes = self.sp_modes.value()
+        self.config.seed = self.sp_seed.value()
         self.config.save()
 
         return True, "Tüm yollar ve parametreler geçerli görünüyor."
@@ -162,14 +228,35 @@ class ParamPanel(QWidget):
         if not ok:
             return None
         return {
-            "vina_cuda_bin": self.config.vina_cuda_bin,
+            "vina_bin": self.config.vina_bin,
             "receptor": self.config.receptor,
             "ligand_dir": self.config.ligand_dir,
             "center": self.config.center,
             "size": self.config.size,
-            "gpu_id": self.config.gpu_id,
-            "cpu_fallback": self.config.cpu_fallback,
+            "search": self.config.search,
+            "aco_preset": self.config.aco_preset,
+            "aco_variant": self.config.aco_variant,
+            "scoring": self.config.scoring,
+            "cpu": self.config.cpu,
+            "exhaustiveness": self.config.exhaustiveness,
+            "num_modes": self.config.num_modes,
+            "seed": self.config.seed,
         }
+
+    # ---------- Arama modu ----------
+    def _sync_search_mode(self):
+        """MC seçiliyse ACO'ya özgü alanlar anlamsız: kapat."""
+        aco = self.cmb_search.currentData() == "aco"
+        for w in (self.cmb_preset, self.cmb_variant, self.lbl_preset_hint):
+            w.setEnabled(aco)
+        self.sp_exh.setToolTip(
+            "ACO'da bağımsız koloni sayısı; 0 -> ön ayardan."
+            if aco else
+            "Vina MC'de arama yoğunluğu (stok varsayılan 8)."
+        )
+
+    def _sync_preset_hint(self):
+        self.lbl_preset_hint.setText(PRESET_HINTS.get(self.cmb_preset.currentData(), ""))
 
     # ---------- AutoSite ----------
     def on_autosite_clicked(self):
