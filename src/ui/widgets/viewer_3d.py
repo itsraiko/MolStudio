@@ -56,7 +56,7 @@ class Viewer3D(QWidget):
             )
             msg.setWordWrap(True)
             msg.setAlignment(Qt.AlignCenter)
-            msg.setStyleSheet("color: palette(mid);")
+            msg.setObjectName("hint")
             layout.addWidget(msg, 1)
             return
 

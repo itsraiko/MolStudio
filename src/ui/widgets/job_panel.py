@@ -16,14 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.jobs import CANCELLED, DONE, FAILED, Job, JobManager, QUEUED, RUNNING
-
-STATUS_COLOR = {
-    QUEUED: QColor("#8a8a8a"),
-    RUNNING: QColor("#1f6feb"),
-    DONE: QColor("#1a7f37"),
-    FAILED: QColor("#cf222e"),
-    CANCELLED: QColor("#9a6700"),
-}
+from ui import theme
 
 KIND_LABEL = {
     "af3": "AlphaFold3",
@@ -46,9 +39,12 @@ def human_time(secs: float) -> str:
 class JobPanel(QWidget):
     job_finished = Signal(str, bool)     # job_id, başarılı mı
 
-    def __init__(self, manager: JobManager):
+    def __init__(self, manager: JobManager, mode: str = "dark"):
         super().__init__()
         self.manager = manager
+        # Durum renkleri temaya bağlı: aynı yeşil beyaz zeminde okunurken
+        # koyu zeminde soluyor.
+        self._status_color = theme.status_colors(mode)
         self._known_status: dict[str, str] = {}
         self._selected: str | None = None
         self._log_offset = 0
@@ -141,7 +137,7 @@ class JobPanel(QWidget):
             for c, text in enumerate(cells):
                 item = QTableWidgetItem(text)
                 if c == 2:
-                    item.setForeground(STATUS_COLOR.get(st, QColor("#8a8a8a")))
+                    item.setForeground(self._status_color.get(st, QColor("#8a8a8a")))
                 item.setData(Qt.UserRole, job.job_id)
                 self.table.setItem(r, c, item)
 
@@ -248,6 +244,10 @@ class JobPanel(QWidget):
         self.log.clear()
         self.refresh()
         QMessageBox.information(self, "Temizle", f"{n} iş kaydı silindi.")
+
+    def set_theme(self, mode: str):
+        self._status_color = theme.status_colors(mode)
+        self.refresh()
 
     def select_job(self, job_id: str):
         """Yeni kurulan bir işi seçili hale getir (panel onu açar)."""

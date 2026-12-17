@@ -13,8 +13,9 @@ import time
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
-    QHBoxLayout, QLabel, QMainWindow, QMessageBox, QProgressBar, QPushButton,
-    QPlainTextEdit, QSplitter, QTabWidget, QVBoxLayout, QWidget,
+    QApplication, QHBoxLayout, QLabel, QMainWindow, QMessageBox, QProgressBar,
+    QPushButton, QPlainTextEdit, QScrollArea, QSizePolicy, QSplitter,
+    QTabWidget, QVBoxLayout, QWidget,
 )
 
 from core.config import Config
@@ -28,6 +29,7 @@ from ui.widgets.param_panel import ParamPanel
 from ui.widgets.result_panel import ResultPanel
 from ui.widgets.viewer_2d import Viewer2D
 from ui.widgets.viewer_3d import Viewer3D
+from ui import theme
 
 
 class MainWindow(QMainWindow):
@@ -35,6 +37,9 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle("Vina-ACO GUI — docking · AlphaFold3 · MM-GBSA · MD")
         self.resize(1680, 980)
+        # Her sekme kaydırılabilir olduğu için pencere bundan küçültülse de
+        # hiçbir şey kırpılmıyor; bu yalnızca makul bir alt sınır.
+        self.setMinimumSize(900, 560)
 
         self.config = Config.load()
         self.jobs = JobManager()
@@ -47,15 +52,18 @@ class MainWindow(QMainWindow):
         self.result_panel = ResultPanel()
         self.viewer3d = Viewer3D()
         self.viewer2d = Viewer2D()
-        self.job_panel = JobPanel(self.jobs)
+        self.job_panel = JobPanel(self.jobs, self.config.theme)
         self.af3_panel = AF3Panel(self.config, self.jobs)
         self.gbsa_panel = MMGBSAPanel(self.config, self.jobs)
         self.md_panel = MDPanel(self.config, self.jobs)
 
         self.tabs.addTab(self._build_docking_tab(), "Docking")
-        self.tabs.addTab(self.af3_panel, "AlphaFold3")
-        self.tabs.addTab(self.gbsa_panel, "MM-GBSA")
-        self.tabs.addTab(self.md_panel, "MD")
+        # AF3 ve MD panelleri uzun formlar: pencere kısaldığında satırlar
+        # kırpılmasın diye kaydırma alanına konuyor. İş kuyruğu ve docking
+        # kendi içinde zaten esniyor, onlar sarılmıyor.
+        self.tabs.addTab(_scrollable(self.af3_panel), "AlphaFold3")
+        self.tabs.addTab(_scrollable(self.gbsa_panel), "MM-GBSA")
+        self.tabs.addTab(_scrollable(self.md_panel), "MD")
         self.tabs.addTab(self.job_panel, "İşler")
         self._jobs_tab_index = 4
 
@@ -73,6 +81,7 @@ class MainWindow(QMainWindow):
         self.af3_panel.receptor_ready.connect(self._use_af3_structure)
         self.job_panel.job_finished.connect(self._on_job_finished)
 
+        self._build_menu()
         self.result_panel.set_receptor_path(self.config.receptor or "")
         self.statusBar().showMessage("Hazır")
         self._refresh_job_tab_title()
@@ -80,6 +89,34 @@ class MainWindow(QMainWindow):
         self._job_title_timer.setInterval(2000)
         self._job_title_timer.timeout.connect(self._refresh_job_tab_title)
         self._job_title_timer.start()
+
+    def _fit_param_area(self):
+        want = self.param_panel.sizeHint().height() + 14
+        avail = max(240, self._content_split.height())
+        top = min(want, int(avail * 0.55))
+        self._param_scroll.setMaximumHeight(want)
+        self._content_split.setSizes([top, max(200, avail - top)])
+
+    def _build_menu(self):
+        view = self.menuBar().addMenu("Görünüm")
+        for label, mode in (("Koyu tema", "dark"), ("Açık tema", "light")):
+            act = view.addAction(label)
+            act.setCheckable(True)
+            act.setChecked(self.config.theme == mode)
+            act.triggered.connect(lambda _=False, m=mode: self._set_theme(m))
+            setattr(self, f"_act_theme_{mode}", act)
+
+    def _set_theme(self, mode: str):
+        self.config.theme = mode
+        self.config.save()
+        app = QApplication.instance()
+        if app:
+            theme.apply_theme(app, mode)
+        for m in ("dark", "light"):
+            act = getattr(self, f"_act_theme_{m}", None)
+            if act:
+                act.setChecked(m == mode)
+        self.job_panel.set_theme(mode)
 
     # ------------------------------------------------ docking sekmesi ----
     def _build_docking_tab(self) -> QWidget:
@@ -98,10 +135,11 @@ class MainWindow(QMainWindow):
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(0)
         self.progress_bar.setFormat("Hazır")
-        self.progress_bar.setMinimumWidth(240)
+        self.progress_bar.setMinimumWidth(200)
+        self.progress_bar.setMaximumWidth(420)
         self.elapsed_label = QLabel("Süre: 0 sn")
+        self.elapsed_label.setObjectName("hint")
         self.elapsed_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        self.elapsed_label.setMinimumWidth(140)
         self.elapsed_timer = QTimer(self)
         self.elapsed_timer.setInterval(1000)
         self.elapsed_timer.timeout.connect(self.update_elapsed_label)
@@ -126,22 +164,31 @@ class MainWindow(QMainWindow):
 
         status = QVBoxLayout()
         status.setContentsMargins(0, 0, 0, 0)
-        status.setSpacing(4)
+        status.setSpacing(3)
         status.addWidget(self.progress_bar)
         status.addWidget(self.elapsed_label)
-        status.addStretch()
 
         cl.addLayout(btns)
         cl.addStretch()
         cl.addLayout(status)
+        control.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         root.addWidget(control)
 
         content_split = QSplitter(Qt.Vertical)
         content_split.setChildrenCollapsible(False)
         content_split.setHandleWidth(6)
 
-        self.param_panel.setMinimumHeight(240)
-        content_split.addWidget(self.param_panel)
+        # Parametre formu pencereden uzun olabiliyor. Eskiden doğrudan
+        # ayırıcıya konuyordu ve alan yetmediğinde satırlar kaydırılmak
+        # yerine kırpılıyordu (alt satırlar yarım görünüyordu). Kaydırma
+        # alanı bunu çözüyor.
+        param_scroll = _scrollable(self.param_panel)
+        param_scroll.setMinimumHeight(140)
+        # Formun kendi doğal yüksekliğinden fazlasını almasın: yoksa geniş
+        # bir pencerede üstte boşluk durup sonuç tablosu dar kalıyor.
+        # Alan yetmediğinde küçülüp kaydırmaya geçiyor.
+        self._param_scroll = param_scroll
+        content_split.addWidget(param_scroll)
 
         panels_split = QSplitter(Qt.Horizontal)
         panels_split.setChildrenCollapsible(False)
@@ -165,20 +212,28 @@ class MainWindow(QMainWindow):
         self.log_view = QPlainTextEdit()
         self.log_view.setReadOnly(True)
         self.log_view.setMaximumBlockCount(3000)
+        self.log_view.setObjectName("log")
         self.log_view.setPlaceholderText("vina_aco çıktısı burada akar.")
         self.log_view.setMinimumHeight(120)
         lv.addWidget(self.log_view, 1)
 
-        self.viewer3d.setMinimumWidth(520)
-        self.viewer2d.setMinimumWidth(360)
+        self.viewer3d.setMinimumWidth(320)
+        self.viewer2d.setMinimumWidth(240)
+        left.setMinimumWidth(260)
         panels_split.addWidget(left)
         panels_split.addWidget(self.viewer3d)
         panels_split.addWidget(self.viewer2d)
-        panels_split.setSizes([420, 820, 420])
+        panels_split.setSizes([520, 760, 380])
         content_split.addWidget(panels_split)
-        content_split.setSizes([300, 660])
+        content_split.setStretchFactor(0, 0)
+        content_split.setStretchFactor(1, 1)
+        self._content_split = content_split
+        # Gerçek yükseklik ancak yerleşim kurulduktan sonra belli oluyor.
+        QTimer.singleShot(0, self._fit_param_area)
         root.addWidget(content_split, 1)
 
+        self.btn_run.setObjectName("primary")
+        self.btn_stop.setObjectName("danger")
         self.btn_validate.clicked.connect(self.on_validate)
         self.btn_run.clicked.connect(self.on_run)
         self.btn_stop.clicked.connect(self.on_stop)
@@ -393,3 +448,19 @@ class MainWindow(QMainWindow):
         if self.runner.is_running():
             self.runner.cancel()
         event.accept()
+
+
+def _scrollable(widget: QWidget) -> QScrollArea:
+    """
+    Bir paneli dikey kaydırma alanına sar.
+
+    setWidgetResizable(True) olmadan panel kendi sizeHint'inde kalıp
+    yatayda kırpılıyor; yatay çubuğu kapatmak da gerekiyor, yoksa uzun
+    bir dosya yolu bütün formu yatay kaydırmaya zorluyor.
+    """
+    area = QScrollArea()
+    area.setWidgetResizable(True)
+    area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+    area.setFrameShape(QScrollArea.NoFrame)
+    area.setWidget(widget)
+    return area

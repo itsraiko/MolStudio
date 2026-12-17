@@ -59,7 +59,7 @@ class MMGBSAPanel(QWidget):
             "bunları PDB'den kendisi çıkaramaz."
         )
         self.lbl_rec_note.setWordWrap(True)
-        self.lbl_rec_note.setStyleSheet("color: palette(mid);")
+        self.lbl_rec_note.setObjectName("hint")
         form.addRow("", self.lbl_rec_note)
 
         self.cmb_amber = QComboBox()
@@ -104,6 +104,7 @@ class MMGBSAPanel(QWidget):
         root.addWidget(gb2, 1)
 
         self.btn_run = QPushButton("MM-GBSA başlat")
+        self.btn_run.setObjectName("primary")
         run_bar = QHBoxLayout(); run_bar.setContentsMargins(0, 0, 0, 0)
         self.lbl_count = QLabel("0 poz")
         run_bar.addWidget(self.lbl_count); run_bar.addStretch(); run_bar.addWidget(self.btn_run)
@@ -125,7 +126,7 @@ class MMGBSAPanel(QWidget):
             "karşılaştırırken sıralamaya bakın, değere değil."
         )
         note.setWordWrap(True)
-        note.setStyleSheet("color: #9a6700;")
+        note.setObjectName("warn")
         v3.addWidget(note)
         root.addWidget(gb3, 1)
 

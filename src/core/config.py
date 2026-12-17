@@ -42,6 +42,9 @@ class Config:
     # ---- MM-GBSA varsayılanları ----
     gbsa_parallel: int = 4
 
+    # ---- görünüm ----
+    theme: str = "dark"
+
     # ---- çalışma kökü ----
     work_root: str = ""             # boşsa ~/.qvina_gui/work
 

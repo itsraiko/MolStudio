@@ -110,7 +110,7 @@ class ParamPanel(QWidget):
         self.cmb_preset.setCurrentIndex(i if i >= 0 else 1)
         self.lbl_preset_hint = QLabel(PRESET_HINTS.get(self.config.aco_preset, ""))
         self.lbl_preset_hint.setWordWrap(True)
-        self.lbl_preset_hint.setStyleSheet("color: palette(mid);")
+        self.lbl_preset_hint.setObjectName("hint")
         preset_col = QHBoxLayout()
         preset_col.setContentsMargins(0, 0, 0, 0)
         preset_col.addWidget(self.cmb_preset, 1)

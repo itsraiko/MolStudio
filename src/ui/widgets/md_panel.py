@@ -99,7 +99,7 @@ class MDPanel(QWidget):
             "kurulumda yoktur."
         )
         self.lbl_ff_note.setWordWrap(True)
-        self.lbl_ff_note.setStyleSheet("color: palette(mid);")
+        self.lbl_ff_note.setObjectName("hint")
         f2.addRow("", self.lbl_ff_note)
 
         self.cmb_box = QComboBox()
@@ -154,11 +154,12 @@ class MDPanel(QWidget):
             "tamamlanmış adımlar atlanır, üretim checkpoint'ten (-cpi) sürer."
         )
         self.lbl_resume.setWordWrap(True)
-        self.lbl_resume.setStyleSheet("color: palette(mid);")
+        self.lbl_resume.setObjectName("hint")
         f3.addRow("", self.lbl_resume)
 
         self.btn_env = QPushButton("Ortamı denetle")
         self.btn_run = QPushButton("MD başlat")
+        self.btn_run.setObjectName("primary")
         bar = QHBoxLayout(); bar.setContentsMargins(0, 0, 0, 0)
         bar.addWidget(self.btn_env); bar.addStretch(); bar.addWidget(self.btn_run)
         f3.addRow("", bar)

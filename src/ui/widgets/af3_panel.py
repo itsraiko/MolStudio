@@ -80,7 +80,7 @@ class AF3Panel(QWidget):
             "sorunu göstermez. Çıkan yapının stereokimyasını ayrıca denetleyin."
         )
         self.lbl_stereo.setWordWrap(True)
-        self.lbl_stereo.setStyleSheet("color: #9a6700;")
+        self.lbl_stereo.setObjectName("warn")
         form.addRow("", self.lbl_stereo)
 
         self.ed_ions = QLineEdit()
@@ -134,11 +134,12 @@ class AF3Panel(QWidget):
         f2.addRow("Ayarlar:", row_seeds)
 
         self.lbl_estimate = QLabel("")
-        self.lbl_estimate.setStyleSheet("color: palette(mid);")
+        self.lbl_estimate.setObjectName("hint")
         f2.addRow("", self.lbl_estimate)
 
         self.btn_env = QPushButton("Ortamı denetle")
         self.btn_run = QPushButton("AlphaFold3 başlat")
+        self.btn_run.setObjectName("primary")
         bar = QHBoxLayout(); bar.setContentsMargins(0, 0, 0, 0)
         bar.addWidget(self.btn_env); bar.addStretch(); bar.addWidget(self.btn_run)
         f2.addRow("", bar)
@@ -222,7 +223,7 @@ class AF3Panel(QWidget):
             warn = ("Tek-sekans modu: aynı girdide pTM 0.46 / ligand ipTM 0.06 "
                     "gözlendi. Yalnızca hızlı bir sağlama için anlamlı.")
         self.lbl_msa_warn.setText(warn)
-        self.lbl_msa_warn.setStyleSheet("color: #cf222e;" if warn else "")
+        self.lbl_msa_warn.setObjectName("error" if warn else "")
 
     def _pick_af3(self):
         d = QFileDialog.getExistingDirectory(self, "AF3 dizini")
