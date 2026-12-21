@@ -1,0 +1,7 @@
+; Yalnizca genion icin bir .tpr uretmeye yarar; hicbir adim kosmaz.
+integrator = steep
+nsteps     = 0
+cutoff-scheme = Verlet
+coulombtype   = PME
+rcoulomb      = 1.0
+rvdw          = 1.0

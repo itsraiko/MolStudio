@@ -1,5 +1,16 @@
+# Arayüz
 PySide6>=6.6
+
+# 3D görüntüleyici (isteğe bağlı): QtWebEngine PySide6'nın ayrı bir parçası.
+# Yoksa arayüz açılır, yalnızca 3D panel yerine açıklama konur.
+PySide6-Addons>=6.6
 py3Dmol
+
+# Veri ve 2D etkileşim haritası
 numpy
 pandas
 pandamap>=4.1.0
+
+# Not: Vina-ACO, AlphaFold3, AmberTools, GROMACS ve acpype pip ile kurulmaz;
+# README'deki ilgili bölümlere bakın. Her sekmedeki "Ortamı denetle" düğmesi
+# neyin eksik olduğunu söyler.

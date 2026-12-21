@@ -1,0 +1,40 @@
+; ════════════════════════════════════════════════════════════════════
+;  1/4  ENERJI MINIMIZASYONU  (serbest, kisitsiz)
+;  MolStudio tarafindan uretildi
+; ════════════════════════════════════════════════════════════════════
+integrator               = steep
+emtol                    = 100.0
+emstep                   = 0.01
+nsteps                   = 50000
+
+nstlog                   = 500
+nstenergy                = 500
+nstxout                  = 0
+
+; ─── komsu arama ─────────────────────────────────────────────────────
+cutoff-scheme            = Verlet
+nstlist                  = 20          ; GPU icin; verlet-buffer-tolerance
+                                       ; ayarliyken bu bir ALT sinirdir,
+                                       ; mdrun gerekirse yukseltir
+verlet-buffer-tolerance  = 0.005
+pbc                      = xyz
+
+; ─── elektrostatik: Amber konvansiyonu ───────────────────────────────
+coulombtype              = PME
+rcoulomb                 = 1.0
+fourierspacing           = 0.12
+pme-order                = 4
+ewald-rtol               = 1e-5
+
+; ─── van der Waals ───────────────────────────────────────────────────
+vdwtype                  = Cut-off
+vdw-modifier             = Potential-shift
+rvdw                     = 1.0
+DispCorr                 = EnerPres    ; Amber/GAFF kesme duzeltmesi
+
+; ─── kisitlar ────────────────────────────────────────────────────────
+constraints              = h-bonds     ; dt = 2 fs icin gerekli
+constraint-algorithm     = LINCS
+lincs-order              = 4
+lincs-iter               = 1
+lincs-warnangle          = 30

@@ -33,7 +33,7 @@ class ResultPanel(QWidget):
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         layout.addWidget(self.table)
 
-        self.btn_sort = QPushButton("Skora Göre Sırala (En İyi → En Kötü)")
+        self.btn_sort = QPushButton("Skora göre sırala (en iyi önce)")
         layout.addWidget(self.btn_sort)
 
         self.btn_sort.clicked.connect(self.sort_by_affinity)
@@ -42,6 +42,48 @@ class ResultPanel(QWidget):
 
     def set_receptor_path(self, path: str):
         self._receptor_path = path
+
+    # ---- MM-GBSA / MD'ye aktarim ----
+    def best_poses(self, top_n: int | None = None) -> list[tuple[str, str]]:
+        """
+        Her ligandin secili pozunu (ligand, poz dosyasi) olarak dondur.
+
+        Siralama her zaman afiniteye gore: tabloda kullanici baska bir
+        siralama birakmis olabilir, ama "ilk N" demek skora gore ilk N
+        demektir, ekranda ilk N satir degil.
+        """
+        rows: list[tuple[float, str, str]] = []
+        for ligand, entry in self._entries.items():
+            poses = entry.get("poses") or []
+            if not poses:
+                continue
+            idx = entry.get("selected", 0)
+            if not (0 <= idx < len(poses)):
+                idx = 0
+            pose = poses[idx]
+            rows.append((float(pose["affinity"]), ligand, str(pose["path"])))
+        rows.sort(key=lambda r: r[0])
+        if top_n is not None:
+            rows = rows[:top_n]
+        return [(ligand, path) for _, ligand, path in rows]
+
+    def current_pose(self) -> tuple[str, str] | None:
+        """Tabloda secili satirin (ligand, poz dosyasi) ikilisi."""
+        r = self.table.currentRow()
+        if not (0 <= r < len(self._rows)):
+            return None
+        ligand = self._rows[r]
+        entry = self._entries.get(ligand) or {}
+        poses = entry.get("poses") or []
+        if not poses:
+            return None
+        idx = entry.get("selected", 0)
+        if not (0 <= idx < len(poses)):
+            idx = 0
+        return ligand, str(poses[idx]["path"])
+
+    def ligand_count(self) -> int:
+        return len(self._entries)
 
     def clear(self):
         self._suppress_selection = True
