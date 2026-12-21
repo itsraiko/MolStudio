@@ -138,23 +138,33 @@ QTabBar::tab:selected {{
     border-bottom: 2px solid {c['accent']};
 }}
 
+QWidget#brandBox {{ background: transparent; }}
+QProgressBar#meter {{ min-height: 10px; }}
 QLabel#brand {{
     font-size: 19px;
     font-weight: bold;
     color: {c['text']};
 }}
-QTabBar#navigation::tab {{
-    padding: 11px 17px;
-    font-weight: 600;
-    border-top-left-radius: 7px;
-    border-top-right-radius: 7px;
+QWidget#sidebar, QFrame#card {{
+    background: {c['surface']};
+    border: 1px solid {c['border']};
 }}
-QTabBar#navigation::tab:hover {{ background: {c['surface']}; }}
-QTabBar#navigation::tab:selected {{
-    background: {c['surface2']};
-    color: {c['accent']};
-    border-bottom: 3px solid {c['accent']};
+QFrame#card {{ border-radius: 12px; }}
+QLabel#title {{ font-size: 26px; font-weight: bold; }}
+QLabel#group {{ font-size: 10px; letter-spacing: 1px; padding: 12px 4px 4px; color: {c['text_dim']}; }}
+QLabel#section {{ font-size: 14px; font-weight: 600; }}
+QLabel#RUNNING, QLabel#DONE, QLabel#FAILED, QLabel#QUEUED {{ font-size: 28px; font-weight: bold; }}
+QLabel#RUNNING {{ color: {c['info']}; }}
+QLabel#DONE {{ color: {c['accent']}; }}
+QLabel#FAILED {{ color: {c['err']}; }}
+QPushButton#nav {{
+    text-align: left; padding: 8px 12px; background: transparent;
+    border: 1px solid transparent; border-radius: 7px; font-size: 14px;
 }}
+QPushButton#nav:hover {{ background: {c['surface2']}; }}
+QPushButton#nav:checked {{ background: {c['surface2']}; color: {c['accent']}; border-left: 3px solid {c['accent']}; }}
+QListWidget {{ border: 1px solid {c['border']}; border-radius: 6px; }}
+QListWidget::item {{ padding: 7px; }}
 QPushButton#themeSwitch {{ margin: 2px 12px 4px 0; padding: 4px 12px; }}
 QWidget#commandBar {{
     background: {c['surface']};

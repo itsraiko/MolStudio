@@ -1,3 +1,4 @@
+from ui.preferences import t
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QPushButton, QFileDialog, QMessageBox, QLabel
 )
@@ -40,19 +41,19 @@ class Viewer3D(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(6)
-        self.btn_save = QPushButton("3D Görüntüyü Kaydet")
+        self.btn_save = QPushButton(t("3D Görüntüyü Kaydet"))
         layout.addWidget(self.btn_save)
 
         self.web = None
         if QWebEngineView is None or py3Dmol is None:
             self.btn_save.setEnabled(False)
             msg = QLabel(
-                "3D görüntüleyici kapalı.\n\n"
-                "QtWebEngine ya da py3Dmol bulunamadı:\n"
-                f"{WEBENGINE_ERROR}\n\n"
-                "Kurmak için:\n"
+                t("3D görüntüleyici kapalı.") + "\n\n"
+                + t("QtWebEngine ya da py3Dmol bulunamadı:") + "\n"
+                + f"{WEBENGINE_ERROR}\n\n"
+                + t("Kurmak için:") + "\n"
                 "    pip install PySide6-Addons py3Dmol\n\n"
-                "Docking, AlphaFold3, MM-GBSA ve MD bundan etkilenmez."
+                + t("Docking, AlphaFold3, MM-GBSA ve MD bundan etkilenmez.")
             )
             msg.setWordWrap(True)
             msg.setAlignment(Qt.AlignCenter)
@@ -104,7 +105,7 @@ class Viewer3D(QWidget):
             self.web.setHtml(
                 f"<html><body style='background:{self._bg_color()};"
                 f"color:#9aa3b2;font-family:sans-serif'>"
-                "Ligand veya reseptör yüklenemedi.</body></html>"
+                + t("Ligand veya reseptör yüklenemedi.") + "</body></html>"
             )
             return
 
@@ -151,17 +152,17 @@ class Viewer3D(QWidget):
             return
         pixmap = self.web.grab()
         if pixmap.isNull():
-            QMessageBox.warning(self, "Kaydetme Hatası", "Görüntü alınamadı.")
+            QMessageBox.warning(self, t("Kaydetme Hatası"), t("Görüntü alınamadı."))
             return
         filename, _ = QFileDialog.getSaveFileName(
             self,
-            "3D Görüntüyü Kaydet",
+            t("3D Görüntüyü Kaydet"),
             "complex_3d.png",
-            "PNG Dosyaları (*.png);;JPEG Dosyaları (*.jpg *.jpeg);;Tüm Dosyalar (*)",
+            t("PNG Dosyaları (*.png);;JPEG Dosyaları (*.jpg *.jpeg);;Tüm Dosyalar (*)"),
         )
         if not filename:
             return
         if pixmap.save(filename):
-            QMessageBox.information(self, "Kaydedildi", "3D görüntü kaydedildi.")
+            QMessageBox.information(self, t("Kaydedildi"), t("3D görüntü kaydedildi."))
         else:
-            QMessageBox.warning(self, "Kaydetme Hatası", "Dosya kaydedilemedi.")
+            QMessageBox.warning(self, t("Kaydetme Hatası"), t("Dosya kaydedilemedi."))

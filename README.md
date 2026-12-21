@@ -5,6 +5,8 @@
 Docking, yapı tahmini, yeniden skorlama ve moleküler dinamiği tek arayüzde
 toplayan bir PySide6 uygulaması.
 
+**© 2026 Alican** · [Kullanım koşulları ve atıf](#lisans)
+
 ```
 Docking  →  MM-GBSA  →  MD
    ↑
@@ -365,3 +367,77 @@ src/
 3D görüntüleyici QtWebEngine istiyor (`pip install PySide6-Addons py3Dmol`).
 Yoksa arayüz yine açılır, yalnızca o panelin yerinde bir açıklama durur;
 docking, AF3, MM-GBSA ve MD etkilenmez.
+
+## Çalışma alanı
+
+Sol menüdeki sekiz sayfaya sırayla Alt+1 ile Alt+8 arasındaki kısayollardan
+ulaşabilirsiniz. F11 tam ekranı açıp kapatır. Dar pencerelerde menü simgelere
+dönüşür. Görünüm menüsünden temayı değiştirebilirsiniz.
+
+- Ana sayfa kalıcı kuyruktaki işleri gösterir. Uygulama içinde çalışan
+  Docking işlemi bu sayılara dahil değildir. Sistem ölçümleri Linux üzerinde
+  /proc ve ilk NVIDIA kartı için nvidia-smi kullanır. Çizgi, ölçüm alınamadığını belirtir.
+- Projelerim klasörleri ve otomatik kaydedilen notları yerel kullanıcı
+  ayarlarında tutar. PDF raporu klasör yolunu ve notları içerir. Kayıtlar
+  hesaplama ayarlarını veya çıktı klasörlerini değiştirmez.
+- Grafikler sayfasında başlıklı CSV veya TSV dosyalarını birlikte seçin.
+  Ortak sayısal sütunları karşılaştırın. Grafik araç çubuğuyla yakınlaştırın
+  veya grafiği PNG, SVG ya da PDF olarak kaydedin.
+
+### Tercihler ve proje arşivleri
+
+- **Tercihler → Dil** menüsünden Türkçe veya İngilizce seçin. Değişiklik
+  sonraki açılışta uygulanır. Bazı teknik açıklamalar, hata iletileri ve
+  dış araçların günlükleri özgün dilinde kalır.
+- Açılış animasyonunu tıklayarak geçebilir veya Tercihler'den kapatabilirsiniz.
+- MolStudio açıkken tamamlanan veya başarısız olan işler için masaüstü
+  bildirimleri gönderilir. Görünürlük masaüstü ortamına ve bildirim izinlerine
+  bağlıdır. Tercihler'den kapatabilirsiniz.
+- **Projelerim → Arşivle** seçili klasörün tüm normal dosyalarını, gizli
+  dosyaları, boş klasörleri ve notların o anki halini yeni bir ZIP'e yazar.
+  Hedefi proje dışında seçin. Mevcut ZIP dosyalarının üzerine yazılmaz.
+  Arşiv şifresizdir. Tutarlı bir kopya için dosyalara yazma bitince arşivleyin.
+  Harici çıktılar, genel ayarlar ve uygulamanın ayrı iş kuyruğu otomatik
+  olarak arşive eklenmez.
+- Sembolik bağlar: dosyaya giden bir bağ içeriğiyle arşive yazılır — docking
+  çıktısı ligandları `_batch_ligands/` altına böyle diziyor, yoksa hiçbir
+  docking klasörü arşivlenemezdi. Dizine giden bağlar (döngü ve proje dışı
+  ağaç riski) ile özel dosyalar atlanır; atlananlar arşiv bitince sayısı ve
+  adlarıyla birlikte yazılır.
+- **Projelerim → Arşiv aç** bir MolStudio ZIP'ini seçilen konumun altındaki
+  yeni bir klasöre çıkarır ve notlarıyla birlikte projelere ekler.
+
+## Testler
+
+Testler yalnızca standart kütüphaneyi kullanır:
+
+```bash
+PYTHONPATH=src .venv/bin/python -m unittest discover -s tests
+```
+
+## Lisans
+
+MolStudio'nun ticari olmayan akademik, eğitim amaçlı ve kişisel kullanımı
+ücretsizdir. MolStudio ile ürettiğiniz çalışmaları yayımlarken, sunarken
+veya paylaşırken Alican'a ve MolStudio'ya atıf yapın ve depo bağlantısını
+ekleyin. Önerilen atıf biçimi aşağıdadır.
+
+> Alican (2026). *MolStudio: Integrated Molecular Modeling Suite*
+> [Computer software]. https://github.com/itsraiko/MolStudio
+
+Kullandığınız sürümü veya commit kimliğini de ekleyebilirsiniz.
+
+**Ticari kullanımdan önce Alican'dan yazılı izin alın.** Şirket içi ticari
+Ar-Ge, ücretli danışmanlık ve ticari ürünlere entegrasyon da bu kapsamdadır.
+İzin talebinizi [depo üzerinden](https://github.com/itsraiko/MolStudio/issues) iletin. Talep göndermek tek
+başına izin sağlamaz.
+
+Yazılımın yeniden dağıtımı ve alt lisanslanması ayrıca yazılı izne tabidir.
+Üçüncü taraf bileşenlerinin kendi koşulları geçerlidir.
+[Tam lisans metnini okuyun](LICENSE).
+
+### Üçüncü taraf
+
+3Dmol.js 2.5.3 (BSD-3-Clause) `src/ui/static/` altında birlikte dağıtılıyor.
+Telif notu `src/ui/static/3Dmol-LICENSE.txt` dosyasında; yeniden dağıtımda
+korunması gerekiyor.

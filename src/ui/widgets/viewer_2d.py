@@ -1,3 +1,4 @@
+from ui.preferences import t
 from pathlib import Path
 import tempfile
 from PySide6.QtWidgets import (
@@ -28,7 +29,7 @@ class Viewer2D(QWidget):
 
         self._pixmap = None
 
-        self.btn_save = QPushButton("2D Görüntüyü Kaydet")
+        self.btn_save = QPushButton(t("2D Görüntüyü Kaydet"))
         self.btn_save.clicked.connect(self.save_screenshot)
         layout.addWidget(self.btn_save)
 
@@ -36,7 +37,7 @@ class Viewer2D(QWidget):
         self.scroll.setWidgetResizable(True)
         self.scroll.setAlignment(Qt.AlignCenter)
 
-        self.label = QLabel("Ligand 2D Görünümü")
+        self.label = QLabel(t("Ligand 2D Görünümü"))
         self.label.setAlignment(Qt.AlignCenter)
         self.label.setWordWrap(True)
         self.label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
@@ -46,20 +47,21 @@ class Viewer2D(QWidget):
 
     def show_interaction_map(self, receptor_path: str, ligand_path: str):
         if HybridProtLigMapper is None or parse_pdbqt is None:
-            self._set_status("PandaMap paketi yüklenmemiş. Lütfen `pip install pandamap` komutunu çalıştırın.")
+            self._set_status(t("PandaMap paketi yüklenmemiş. Lütfen `pip install "
+                              "pandamap` komutunu çalıştırın."))
             return
 
         rec_path = Path(receptor_path) if receptor_path else None
         lig_path = Path(ligand_path) if ligand_path else None
 
         if not rec_path or not rec_path.exists():
-            self._set_status("Reseptör dosyası bulunamadı.")
+            self._set_status(t("Reseptör dosyası bulunamadı."))
             return
         if not lig_path or not lig_path.exists():
-            self._set_status("Ligand dosyası bulunamadı.")
+            self._set_status(t("Ligand dosyası bulunamadı."))
             return
 
-        self._set_status("PandaMap 2D etkileşim haritası oluşturuluyor…")
+        self._set_status(t("PandaMap 2D etkileşim haritası oluşturuluyor…"))
 
         try:
             with tempfile.TemporaryDirectory(prefix="pandamap_viewer_") as tmpdir:
@@ -67,7 +69,7 @@ class Viewer2D(QWidget):
                 rec_file = self._prepare_structure_file(rec_path, tmpdir_path, "receptor", is_ligand=False)
                 lig_file = self._prepare_structure_file(lig_path, tmpdir_path, "ligand", is_ligand=True)
                 if rec_file is None or lig_file is None:
-                    self._set_status("Dosyalar PandaMap için hazırlanamadı.")
+                    self._set_status(t("Dosyalar PandaMap için hazırlanamadı."))
                     return
 
                 combined = tmpdir_path / "complex.pdb"
@@ -83,10 +85,10 @@ class Viewer2D(QWidget):
 
                 pixmap = QPixmap(str(output_image))
                 if pixmap.isNull():
-                    raise ValueError("PandaMap çıktısı yüklenemedi.")
+                    raise ValueError(t("PandaMap çıktısı yüklenemedi."))
                 self._display_pixmap(pixmap)
         except Exception as exc:
-            self._set_status(f"PandaMap hatası: {exc}")
+            self._set_status(t("PandaMap hatası") + f": {exc}")
 
     def _prepare_structure_file(self, source: Path, tmpdir: Path, prefix: str, *, is_ligand: bool) -> Path | None:
         try:
@@ -183,17 +185,18 @@ class Viewer2D(QWidget):
 
     def save_screenshot(self):
         if self._pixmap is None or self._pixmap.isNull():
-            QMessageBox.warning(self, "Kaydetme Hatası", "Kaydedilecek 2D görüntü yok.")
+            QMessageBox.warning(self, t("Kaydetme Hatası"),
+                                t("Kaydedilecek 2D görüntü yok."))
             return
         filename, _ = QFileDialog.getSaveFileName(
             self,
-            "2D Görüntüyü Kaydet",
+            t("2D Görüntüyü Kaydet"),
             "complex_2d.png",
-            "PNG Dosyaları (*.png);;JPEG Dosyaları (*.jpg *.jpeg);;Tüm Dosyalar (*)",
+            t("PNG Dosyaları (*.png);;JPEG Dosyaları (*.jpg *.jpeg);;Tüm Dosyalar (*)"),
         )
         if not filename:
             return
         if self._pixmap.save(filename):
-            QMessageBox.information(self, "Kaydedildi", "2D görüntü kaydedildi.")
+            QMessageBox.information(self, t("Kaydedildi"), t("2D görüntü kaydedildi."))
         else:
-            QMessageBox.warning(self, "Kaydetme Hatası", "Dosya kaydedilemedi.")
+            QMessageBox.warning(self, t("Kaydetme Hatası"), t("Dosya kaydedilemedi."))

@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import QMessageBox
 
+from ui.preferences import t
+
 from core.setup_jobs import conda_launcher
 
 
@@ -30,11 +32,11 @@ class SetupJobMixin:
         launcher = conda_launcher()
         if not launcher:
             QMessageBox.warning(
-                self, "conda bulunamadı",
-                "Bu kurulum conda/mamba ile yapılıyor ama ikisi de "
-                "bulunamadı.\n\nPATH'te 'mamba' ya da 'conda' yok ve "
-                "~/miniforge3, ~/mambaforge, ~/miniconda3, ~/anaconda3 "
-                "altında da çıkmadı.\n\nMiniforge kurduktan sonra tekrar "
-                "deneyin: https://conda-forge.org/download/"
+                self, t("conda bulunamadı"),
+                t("Bu kurulum conda/mamba ile yapılıyor ama ikisi de "
+                  "bulunamadı.\n\nPATH'te 'mamba' ya da 'conda' yok ve "
+                  "~/miniforge3, ~/mambaforge, ~/miniconda3, ~/anaconda3 "
+                  "altında da çıkmadı.\n\nMiniforge kurduktan sonra tekrar "
+                  "deneyin: https://conda-forge.org/download/")
             )
         return launcher

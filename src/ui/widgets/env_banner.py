@@ -12,10 +12,12 @@ baştaki haline geri dönmek olurdu.
 """
 from __future__ import annotations
 
+from ui.preferences import t
 from PySide6.QtCore import QObject, Qt, QThread, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
 
 from core.preflight import Check, blocked_tabs, check_all, missing, warnings
+from core.tools import checks_cancelled, resume_checks
 
 
 class EnvCheckWorker(QObject):
@@ -31,9 +33,13 @@ class EnvCheckWorker(QObject):
         try:
             checks = check_all(self.cfg)
         except Exception as exc:  # denetim çökerse arayüz açık kalmalı
-            checks = [Check(key="_error", name="Denetim",
+            checks = [Check(key="_error", name=t("Denetim"),
                             what="", needed_for=[], ok=False,
-                            detail=f"denetim başarısız: {exc}")]
+                            detail=t("denetim başarısız") + f": {exc}")]
+        if checks_cancelled():
+            # İptal edilmiş bir denetimin sonucu her aracı eksik gösterir;
+            # bunu rapor etmek yanıltıcı olur. Boş liste = rapor yok.
+            checks = []
         self.done.emit(checks)
 
 
@@ -52,8 +58,8 @@ class EnvBanner(QWidget):
         self.label = QLabel()
         self.label.setWordWrap(True)
         self.label.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        self.btn_setup = QPushButton("Kurulum ve ortam…")
-        self.btn_close = QPushButton("Gizle")
+        self.btn_setup = QPushButton(t("Kurulum ve ortam…"))
+        self.btn_close = QPushButton(t("Gizle"))
         self.btn_close.setFlat(True)
 
         row.addWidget(self.label, 1)
@@ -75,11 +81,11 @@ class EnvBanner(QWidget):
         if miss:
             blocked = blocked_tabs(checks)
             names = ", ".join(c.name for c in miss)
-            tabs = ", ".join(f"{t} ({', '.join(n)})"
-                             for t, n in sorted(blocked.items()))
-            parts.append(f"<b>{len(miss)} araç eksik:</b> {names}")
+            tabs = ", ".join(f"{tab} ({', '.join(names_)})"
+                             for tab, names_ in sorted(blocked.items()))
+            parts.append(f"<b>{len(miss)} {t('araç eksik')}:</b> {names}")
             if tabs:
-                parts.append(f"Bu yüzden çalışmayan sekmeler: {tabs}.")
+                parts.append(t("Bu yüzden çalışmayan sekmeler") + f": {tabs}.")
         for c in warn:
             parts.append(f"<b>{c.name}:</b> {c.note}")
 
@@ -92,7 +98,7 @@ class EnvBanner(QWidget):
         return True
 
 
-def start_env_check(window, cfg) -> tuple[QThread, EnvCheckWorker]:
+def start_env_check(window, cfg, callback=None) -> tuple[QThread, EnvCheckWorker]:
     """
     Denetimi başlat ve iş parçacığını döndür.
 
@@ -100,10 +106,13 @@ def start_env_check(window, cfg) -> tuple[QThread, EnvCheckWorker]:
     kalmazsa çöp toplayıcı onu koşarken yok ediyor ve uygulama
     'QThread: Destroyed while thread is still running' ile düşüyor.
     """
+    resume_checks()   # onceki bir iptal yeni denetimi bosa dusurmesin
     thread = QThread(window)
     worker = EnvCheckWorker(cfg)
     worker.moveToThread(thread)
     thread.started.connect(worker.run)
     worker.done.connect(thread.quit)
+    if callback is not None:
+        worker.done.connect(callback)
     thread.start()
     return thread, worker

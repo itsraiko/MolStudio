@@ -9,6 +9,7 @@ neden.
 """
 from __future__ import annotations
 
+from ui.preferences import t
 from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
@@ -40,14 +41,14 @@ class SetupDialog(QDialog):
         super().__init__(parent)
         self.config = config
         self.jobs = manager
-        self.setWindowTitle("Kurulum ve ortam")
+        self.setWindowTitle(t("Kurulum ve ortam"))
         self.resize(940, 620)
 
         root = QVBoxLayout(self)
         head = QLabel(
-            "Her kurulum bir iş olarak kuyruğa düşer: arayüzü kapatsanız da "
-            "sürer, logu İşler sekmesinde kalır. Aynı düğmeler ilgili "
-            "sekmelerin altında da var."
+            t("Her kurulum bir iş olarak kuyruğa düşer: arayüzü kapatsanız "
+              "da sürer, logu İşler sekmesinde kalır. Aynı düğmeler ilgili "
+              "sekmelerin altında da var.")
         )
         head.setWordWrap(True)
         head.setObjectName("hint")
@@ -68,8 +69,8 @@ class SetupDialog(QDialog):
         root.addWidget(area, 1)
 
         bar = QHBoxLayout()
-        self.btn_refresh = QPushButton("Yeniden tara")
-        self.btn_close = QPushButton("Kapat")
+        self.btn_refresh = QPushButton(t("Yeniden tara"))
+        self.btn_close = QPushButton(t("Kapat"))
         bar.addWidget(self.btn_refresh)
         bar.addStretch()
         bar.addWidget(self.btn_close)
@@ -95,33 +96,34 @@ class SetupDialog(QDialog):
         return [
             {
                 "name": "Vina-ACO",
-                "what": "Docking motoru. Depoyu klonlar ve derler "
-                        "(C++14, CMake ≥ 3.16, Boost).",
+                "what": t("Docking motoru. Depoyu klonlar ve derler "
+                          "(C++14, CMake ≥ 3.16, Boost)."),
                 "ok": bool(aco),
-                "detail": aco or "bulunamadı",
+                "detail": aco or t("bulunamadı"),
                 "button": "Kur",
                 "action": self._install_aco,
             },
             {
                 "name": "AlphaFold3",
-                "what": "Yapı tahmini. Depo + venv + jax[cuda12] + "
-                        "alphafold3 kurar, run_af3.sh yazar.",
+                "what": t("Yapı tahmini. Depo + venv + jax[cuda12] + "
+                          "alphafold3 kurar, run_af3.sh yazar."),
                 "ok": af3.ok,
                 "detail": af3.path or af3.detail,
                 "button": "Kur",
                 "action": self._install_af3,
-                "extra": ("Model ağırlıkları kurulamaz: indirilebilir "
-                          "bağlantıları yok, Google başvuru formuyla ve "
-                          "koddan ayrı bir kullanım şartıyla veriyor. "
-                          f"{AF3_WEIGHTS_FORM}"),
+                "extra": (t("Model ağırlıkları kurulamaz: indirilebilir "
+                            "bağlantıları yok, Google başvuru formuyla ve "
+                            "koddan ayrı bir kullanım şartıyla veriyor.")
+                          + f" {AF3_WEIGHTS_FORM}"),
                 "extra_button": "Denetle",
                 "extra_action": self._verify_af3,
             },
             {
                 "name": "AmberTools",
-                "what": "MM-GBSA'nın tamamı: antechamber, parmchk2, tleap, "
-                        "sander ve MMPBSA.py. Ayrı bir 'MMPBSA kur' yok — "
-                        f"MMPBSA.py bu pakette geliyor. Ortam: {ENV_NAME}.",
+                "what": t("MM-GBSA'nın tamamı: antechamber, parmchk2, "
+                          "tleap, sander ve MMPBSA.py. Ayrı bir 'MMPBSA kur' "
+                          "yok — MMPBSA.py bu pakette geliyor. Ortam: {}.")
+                        .format(ENV_NAME),
                 "ok": amber.ok,
                 "detail": amber.path or amber.detail,
                 "button": "Kur",
@@ -129,8 +131,9 @@ class SetupDialog(QDialog):
             },
             {
                 "name": "acpype",
-                "what": "MD ligand parametrizasyonu (GAFF2/AM1-BCC). "
-                        f"AmberTools ile aynı ortama kurulur: {ENV_NAME}.",
+                "what": t("MD ligand parametrizasyonu (GAFF2/AM1-BCC). "
+                          "AmberTools ile aynı ortama kurulur: {}.")
+                        .format(ENV_NAME),
                 "ok": acp.ok,
                 "detail": acp.path or acp.detail,
                 "button": "Kur",
@@ -138,23 +141,23 @@ class SetupDialog(QDialog):
             },
             {
                 "name": "GROMACS",
-                "what": "MD motoru. Kaynaktan, CUDA ile, ev dizinine derler "
-                        "(sudo gerekmez). Derleme uzun sürer.",
+                "what": t("MD motoru. Kaynaktan, CUDA ile, ev dizinine "
+                          "derler (sudo gerekmez). Derleme uzun sürer."),
                 "ok": gmx.ok,
                 "detail": (f"{gmx.path}  ({gmx.version}"
                            + (f", {gmx.detail}" if gmx.detail else "")
                            + ")") if gmx.ok else gmx.detail,
                 "button": "Kur",
                 "action": self._install_gromacs,
-                "extra": ("conda-forge'daki paket CPU derlemesidir ve "
-                          "GPU'nuzu kullanmaz; bu yüzden kaynaktan "
-                          "derleniyor. Kuvvet alanları (ff19SB dahil) "
-                          "GROMACS'in kendisiyle gelir, ayrıca kurulmaz."),
+                "extra": t("conda-forge'daki paket CPU derlemesidir ve "
+                           "GPU'nuzu kullanmaz; bu yüzden kaynaktan "
+                           "derleniyor. Kuvvet alanları (ff19SB dahil) "
+                           "GROMACS'in kendisiyle gelir, ayrıca kurulmaz."),
             },
             {
                 "name": "Open Babel",
-                "what": "Format dönüşümü (pdbqt/sdf → mol2). AmberTools ve "
-                        "acpype kurulumlarıyla birlikte gelir.",
+                "what": t("Format dönüşümü (pdbqt/sdf → mol2). AmberTools "
+                          "ve acpype kurulumlarıyla birlikte gelir."),
                 "ok": ob.ok,
                 "detail": ob.path or ob.detail,
                 "button": "",
@@ -197,13 +200,13 @@ class SetupDialog(QDialog):
             bv.setContentsMargins(0, 0, 0, 0)
             bv.setSpacing(4)
             if e["button"]:
-                b = QPushButton(("Yeniden kur" if e["ok"] else e["button"]))
+                b = QPushButton(t("Yeniden kur") if e["ok"] else t(e["button"]))
                 if not e["ok"]:
                     b.setObjectName("primary")
                 b.clicked.connect(e["action"])
                 bv.addWidget(b)
             if e.get("extra_button"):
-                b2 = QPushButton(e["extra_button"])
+                b2 = QPushButton(t(e["extra_button"]))
                 b2.clicked.connect(e["extra_action"])
                 bv.addWidget(b2)
             bv.addStretch()
@@ -226,19 +229,20 @@ class SetupDialog(QDialog):
         self.job_created.emit(job.job_id)
         QMessageBox.information(
             self, title,
-            "İş kuyruğa alındı ve başladı.\n\n"
-            "İlerlemesini İşler sekmesinden izleyebilirsiniz; bitince "
-            "burada 'Yeniden tara'ya basın."
+            t("İş kuyruğa alındı ve başladı.") + "\n\n"
+            + t("İlerlemesini İşler sekmesinden izleyebilirsiniz; bitince "
+                "burada 'Yeniden tara'ya basın.")
         )
 
     def _conda_or_warn(self) -> str:
         launcher = conda_launcher()
         if not launcher:
             QMessageBox.warning(
-                self, "conda bulunamadı",
-                "Bu kurulum conda/mamba ile yapılıyor ama ikisi de "
-                "bulunamadı.\n\nMiniforge kurduktan sonra tekrar deneyin: "
-                "https://conda-forge.org/download/"
+                self, t("conda bulunamadı"),
+                t("Bu kurulum conda/mamba ile yapılıyor ama ikisi de "
+                  "bulunamadı.") + "\n\n"
+                + t("Miniforge kurduktan sonra tekrar deneyin:")
+                + " https://conda-forge.org/download/"
             )
         return launcher
 
@@ -246,9 +250,10 @@ class SetupDialog(QDialog):
         target = TOOLS_BASE / "Vina-ACO"
         self._launch(
             "setup", "Vina-ACO derleme", build_aco_script(target),
-            f"Vina-ACO {target} altına klonlanıp derlenecek.\n"
-            "Gerekli: git, cmake (≥3.16), g++, Boost.\n\nDevam edilsin mi?",
-            "Vina-ACO kurulumu",
+            t("Vina-ACO {} altına klonlanıp derlenecek.").format(target) + "\n"
+            + t("Gerekli: git, cmake (≥3.16), g++, Boost.") + "\n\n"
+            + t("Devam edilsin mi?"),
+            t("Vina-ACO kurulumu"),
         )
 
     def _install_af3(self):
@@ -256,26 +261,29 @@ class SetupDialog(QDialog):
         self._launch(
             "setup", "AF3 kurulumu (kod)",
             build_af3_install_script(target),
-            f"AlphaFold3 kodu {target} altına kurulacak: depo, venv, "
-            "jax[cuda12], alphafold3, run_af3.sh.\n"
-            "İndirme birkaç GB, derleme uzun sürer.\n\n"
-            "Model ağırlıkları YAPILMAYACAK — indirilebilir bağlantıları "
-            f"yok:\n{AF3_WEIGHTS_FORM}\n\nDevam edilsin mi?",
-            "AlphaFold3 kurulumu",
+            t("AlphaFold3 kodu {} altına kurulacak: depo, venv, "
+              "jax[cuda12], alphafold3, run_af3.sh.").format(target) + "\n"
+            + t("İndirme birkaç GB, derleme uzun sürer.") + "\n\n"
+            + t("Model ağırlıkları YAPILMAYACAK — indirilebilir bağlantıları "
+                "yok:") + f"\n{AF3_WEIGHTS_FORM}\n\n"
+            + t("Devam edilsin mi?"),
+            t("AlphaFold3 kurulumu"),
         )
 
     def _verify_af3(self):
         target = Path(self.config.af3_dir or (Path.home() / "alphafold3"))
         if not target.is_dir():
-            QMessageBox.warning(self, "AlphaFold3", f"Dizin yok:\n{target}")
+            QMessageBox.warning(self, "AlphaFold3",
+                                t("Dizin yok:") + f"\n{target}")
             return
         self._launch(
             "setup", f"AF3 denetim ({target.name})",
             build_af3_check_script(target),
-            f"{target} denetlenecek: sabit yollar, venv, "
-            "'import alphafold3', jax cihazları, ağırlıklar, veri "
-            "tabanları.\n\nHiçbir şey değiştirilmez. Devam edilsin mi?",
-            "AF3 kurulum denetimi",
+            t("{} denetlenecek: sabit yollar, venv, 'import alphafold3', "
+              "jax cihazları, ağırlıklar, veri tabanları.").format(target)
+            + "\n\n" + t("Hiçbir şey değiştirilmez.") + " "
+            + t("Devam edilsin mi?"),
+            t("AF3 kurulum denetimi"),
         )
 
     def _install_amber(self):
@@ -284,11 +292,11 @@ class SetupDialog(QDialog):
             return
         self._launch(
             "setup", "AmberTools kurulumu", build_amber_script(launcher),
-            f"AmberTools conda-forge'dan '{ENV_NAME}' ortamına kurulacak "
-            "(MMPBSA.py dahil).\n"
-            f"Kurulumu yapan: {launcher}\n"
-            "İndirme birkaç GB.\n\nDevam edilsin mi?",
-            "AmberTools kurulumu",
+            t("AmberTools conda-forge'dan '{}' ortamına kurulacak "
+              "(MMPBSA.py dahil).").format(ENV_NAME) + "\n"
+            + t("Kurulumu yapan") + f": {launcher}\n"
+            + t("İndirme birkaç GB.") + "\n\n" + t("Devam edilsin mi?"),
+            t("AmberTools kurulumu"),
         )
 
     def _install_acpype(self):
@@ -297,27 +305,28 @@ class SetupDialog(QDialog):
             return
         self._launch(
             "setup", "acpype kurulumu", build_acpype_script(launcher),
-            f"acpype + openbabel '{ENV_NAME}' ortamına kurulacak "
-            "(AmberTools'u bağımlılık olarak getirir).\n"
-            f"Kurulumu yapan: {launcher}\n\nDevam edilsin mi?",
-            "acpype kurulumu",
+            t("acpype + openbabel '{}' ortamına kurulacak (AmberTools'u "
+              "bağımlılık olarak getirir).").format(ENV_NAME) + "\n"
+            + t("Kurulumu yapan") + f": {launcher}\n\n"
+            + t("Devam edilsin mi?"),
+            t("acpype kurulumu"),
         )
 
     def _install_gromacs(self):
         gmx = find_gmx(self.config.gmx_bin)
         q = (
-            f"GROMACS kaynaktan derlenip {TOOLS_BASE}/gromacs-<sürüm> "
-            "altına kurulacak (sudo gerekmez).\n\n"
-            "Gerekli: CUDA Toolkit (nvcc), cmake, make, g++.\n"
-            "Derleme donanıma göre 20–60 dakika sürebilir; paralellik boş "
-            "belleğe göre sınırlanır.\n\n"
+            t("GROMACS kaynaktan derlenip {}/gromacs-<sürüm> altına "
+              "kurulacak (sudo gerekmez).").format(TOOLS_BASE) + "\n\n"
+            + t("Gerekli: CUDA Toolkit (nvcc), cmake, make, g++.") + "\n"
+            + t("Derleme donanıma göre 20–60 dakika sürebilir; paralellik "
+                "boş belleğe göre sınırlanır.") + "\n\n"
         )
         if gmx.ok:
-            q += (f"Zaten kurulu bir GROMACS var:\n{gmx.path}\n"
-                  f"({gmx.version}{', ' + gmx.detail if gmx.detail else ''})\n"
-                  "Yine de yeni bir sürüm derlensin mi?")
+            q += (t("Zaten kurulu bir GROMACS var:") + f"\n{gmx.path}\n"
+                  + f"({gmx.version}{', ' + gmx.detail if gmx.detail else ''})\n"
+                  + t("Yine de yeni bir sürüm derlensin mi?"))
         else:
-            q += "Devam edilsin mi?"
+            q += t("Devam edilsin mi?")
         self._launch(
             "setup", "GROMACS derleme",
             build_gromacs_script(prefix_base=TOOLS_BASE),

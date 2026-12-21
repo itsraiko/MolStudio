@@ -8,6 +8,8 @@ AF3, MM-GBSA ve MD ise kuyruğa iş atıyor: bunlar saatler, bazen günler süre
 işler ve arayüzün ömrüne bağlı olmamaları gerekiyor. Üç panel de hesabı
 kendisi yapmaz, bir run.sh üretip ayrı bir oturumda başlatır (bkz. core/jobs.py).
 """
+from ui.preferences import t
+from html import escape
 from pathlib import Path
 import time
 
@@ -22,6 +24,7 @@ from PySide6.QtWidgets import (
 from core.config import Config
 from core.jobs import JobManager
 from core.runner import DockRunner
+from core.tools import cancel_checks
 from ui.widgets.af3_panel import AF3Panel
 from ui.widgets.job_panel import JobPanel
 from ui.widgets.md_panel import MDPanel
@@ -32,9 +35,12 @@ from ui.widgets.viewer_2d import Viewer2D
 from ui.widgets.env_banner import EnvBanner, start_env_check
 from ui.widgets.viewer_3d import Viewer3D
 from ui import theme
+from ui.preferences import preferences, notify
+from ui.workspace import Projects, Dashboard, Charts, button, label
 
 
 APP_NAME = "MolStudio"
+REPOSITORY = "https://github.com/itsraiko/MolStudio"
 TAGLINE = "Integrated Molecular Modeling Suite"
 
 
@@ -53,6 +59,11 @@ def _molecule_icon(color: str) -> QIcon:
     return QIcon(pixmap)
 
 
+# Kapanirken ortam denetimini bekleme sureleri (ms).
+CLOSE_GRACE_MS = 2000        # bu kadar nazikce bekle, sonra iptal et
+CLOSE_CANCEL_WAIT_MS = 1500  # iptalden sonra is parcacigina taninan sure
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -67,7 +78,7 @@ class MainWindow(QMainWindow):
         self.jobs = JobManager()
 
         self.tabs = QTabWidget()
-        self.tabs.tabBar().setObjectName("navigation")
+        self.tabs.tabBar().hide()
         brand = QWidget()
         brand.setToolTip(TAGLINE)
         row = QHBoxLayout(brand)
@@ -78,11 +89,11 @@ class MainWindow(QMainWindow):
         self.wordmark.setObjectName("brand")
         row.addWidget(self.brand_icon)
         row.addWidget(self.wordmark)
-        self.tabs.setCornerWidget(brand, Qt.TopLeftCorner)
+        self.brand = brand
+        brand.setObjectName("brandBox")
         self.theme_button = QPushButton()
         self.theme_button.setObjectName("themeSwitch")
         self.theme_button.clicked.connect(self._toggle_theme)
-        self.tabs.setCornerWidget(self.theme_button, Qt.TopRightCorner)
         self._update_brand_and_theme()
 
         # Ortam bandi sekmelerin USTUNDE: eksik bir arac, kullanici o
@@ -95,7 +106,45 @@ class MainWindow(QMainWindow):
         cv.setSpacing(0)
         cv.addWidget(self.env_banner)
         cv.addWidget(self.tabs, 1)
-        self.setCentralWidget(central)
+        self.sidebar = QWidget()
+        self.sidebar.setObjectName("sidebar")
+        self.sidebar.setAttribute(Qt.WA_StyledBackground)
+        side = QVBoxLayout(self.sidebar)
+        side.setContentsMargins(9, 15, 9, 10)
+        side.setSpacing(5)
+        side.addWidget(brand)
+        side.addSpacing(14)
+        self.nav = {}
+        self.groups = []
+        for group, entries in [
+            (t("ÇALIŞMA ALANI"), [(5, "⌂", t("Ana sayfa")), (6, "▤", t("Projelerim"))]),
+            (t("MODELLEME"), [(1, "∿", "AlphaFold3"), (0, "◎", "Docking"),
+                           (2, "◇", "MM-GBSA"), (3, "↝", "MD")]),
+            (t("ANALİZ VE SİSTEM"), [(7, "▥", t("Grafikler")), (4, "☷", t("İşler"))]),
+        ]:
+            heading = label(group, "group")
+            side.addWidget(heading)
+            self.groups.append(heading)
+            for index, symbol, text in entries:
+                action = button("", lambda _, i=index: self.tabs.setCurrentIndex(i), "nav")
+                action.setCheckable(True)
+                action.setAutoExclusive(True)
+                action.setToolTip(text)
+                action.setAccessibleName(text)
+                self.nav[index] = (action, symbol, text)
+                side.addWidget(action)
+        side.addStretch()
+        side.addWidget(self.theme_button)
+        self.collapse = button(t("‹  Daralt"), self._toggle_sidebar)
+        side.addWidget(self.collapse)
+        self.compact = False
+        shell = QWidget()
+        layout = QHBoxLayout(shell)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(self.sidebar)
+        layout.addWidget(central, 1)
+        self.setCentralWidget(shell)
 
         # ---- paneller ----
         self.param_panel = ParamPanel(self.config)
@@ -114,8 +163,15 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(_scrollable(self.af3_panel), "AlphaFold3")
         self.tabs.addTab(_scrollable(self.gbsa_panel), "MM-GBSA")
         self.tabs.addTab(_scrollable(self.md_panel), "MD")
-        self.tabs.addTab(self.job_panel, "İşler")
+        self.tabs.addTab(self.job_panel, t("İşler"))
         self._jobs_tab_index = 4
+        self.projects = Projects()
+        self.dashboard = Dashboard(self)
+        self.tabs.addTab(_scrollable(self.dashboard), t("Ana sayfa"))
+        self.tabs.addTab(self.projects, t("Projelerim"))
+        self.tabs.addTab(Charts(), t("Grafikler"))
+        self.tabs.currentChanged.connect(self._navigate)
+        self.tabs.setCurrentIndex(5)
 
         # ---- docking koşucusu ----
         self.runner = DockRunner(self)
@@ -132,19 +188,54 @@ class MainWindow(QMainWindow):
         self.job_panel.job_finished.connect(self._on_job_finished)
 
         self._build_menu()
+        preferences(self)
         self.result_panel.set_receptor_path(self.config.receptor or "")
-        self.statusBar().showMessage("Ortam denetleniyor…")
-        self._refresh_job_tab_title()
+        self.statusBar().showMessage(t("Ortam denetleniyor…"))
 
         # Denetim ~3 saniye suruyor (her arac icin bir alt surec); pencere
         # bunu beklemiyor. İş parçacığına referans tutuluyor, yoksa cop
         # toplayici onu kosarken yok ediyor.
-        self._env_thread, self._env_worker = start_env_check(self, self.config)
-        self._env_worker.done.connect(self._on_env_checked)
+        self._start_check()
         self._job_title_timer = QTimer(self)
         self._job_title_timer.setInterval(2000)
         self._job_title_timer.timeout.connect(self._refresh_job_tab_title)
         self._job_title_timer.start()
+
+    def _navigate(self, index):
+        self.nav[index][0].setChecked(True)
+        if index == 5:
+            self._refresh_job_tab_title()
+        elif index == 0 and not getattr(self, "_dock_shown", False):
+            self._dock_shown = True
+            QTimer.singleShot(0, self._fit_param_area)
+
+    def _toggle_sidebar(self):
+        self.compact = not self.compact
+        self._layout_sidebar()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self, "nav"):
+            self._layout_sidebar()
+
+    def _layout_sidebar(self):
+        small = self.compact or self.width() < 1090
+        self.sidebar.setFixedWidth(68 if small else 194)
+        self.brand.layout().setContentsMargins(10, 0, 8, 0)
+        self.brand_icon.setFixedWidth(26)
+        self.wordmark.setVisible(not small)
+        for heading in self.groups:
+            heading.setVisible(not small and self.height() >= 675)
+        self.collapse.setVisible(self.width() >= 1090)
+        self.collapse.setText("›" if small else t("‹  Daralt"))
+        self.theme_button.setVisible(not small)
+        for order, (index, (action, symbol, text)) in enumerate(self.nav.items(), 1):
+            name = self.tabs.tabText(index) if index == 4 else text
+            caption = symbol if small else f"{symbol}    {name}"
+            if action.text() != caption:
+                action.setText(caption)
+                action.setShortcut(f"Alt+{order}")
+                action.setToolTip(f"{name}  (Alt+{order})")
 
     def _fit_param_area(self):
         want = self.param_panel.sizeHint().height() + 14
@@ -154,42 +245,86 @@ class MainWindow(QMainWindow):
         self._content_split.setSizes([top, max(200, avail - top)])
 
     def _build_menu(self):
-        view = self.menuBar().addMenu("Görünüm")
-        for label, mode in (("Koyu tema", "dark"), ("Açık tema", "light")):
+        view = self.menuBar().addMenu(t("Görünüm"))
+        for label, mode in ((t("Koyu tema"), "dark"), (t("Açık tema"), "light")):
             act = view.addAction(label)
             act.setCheckable(True)
             act.setChecked(self.config.theme == mode)
             act.triggered.connect(lambda _=False, m=mode: self._set_theme(m))
             setattr(self, f"_act_theme_{mode}", act)
 
-        tools = self.menuBar().addMenu("Araçlar")
-        act_setup = tools.addAction("Kurulum ve ortam…")
+        fullscreen = view.addAction(t("Tam ekran"))
+        fullscreen.setShortcut("F11")
+        fullscreen.triggered.connect(lambda: self.showNormal() if self.isFullScreen() else self.showFullScreen())
+        about = self.menuBar().addAction(t("Hakkında"))
+        about.triggered.connect(self._show_about)
+
+        tools = self.menuBar().addMenu(t("Araçlar"))
+        act_setup = tools.addAction(t("Kurulum ve ortam…"))
         act_setup.setShortcut("Ctrl+K")
         act_setup.triggered.connect(self._open_setup)
-        act_recheck = tools.addAction("Ortamı yeniden denetle")
+        act_recheck = tools.addAction(t("Ortamı yeniden denetle"))
         act_recheck.triggered.connect(self._recheck_env)
+
+    def _show_about(self):
+        dialog = QMessageBox(self)
+        dialog.setWindowTitle(f"{APP_NAME} · {t('Hakkında')}")
+        dialog.setIconPixmap(self.windowIcon().pixmap(56, 56))
+        dialog.setTextFormat(Qt.RichText)
+        dialog.setTextInteractionFlags(Qt.TextBrowserInteraction)
+        license_file = Path(__file__).resolve().parents[2] / "LICENSE"
+        try:
+            license_text = license_file.read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeError):
+            license_text = ""
+        summary = ""
+        if license_text:
+            license_name = license_text.splitlines()[0]
+            dialog.setDetailedText(license_text)
+            summary = (
+                f"<p>{t('Ticari olmayan kullanım ücretsizdir. Paylaşılan çalışmalarda atıf zorunludur.')}</p>"
+                f"<p>{t('Ticari kullanımdan önce Alican’dan yazılı izin alın.')}<br>"
+                '<a href="https://github.com/itsraiko/MolStudio/issues">https://github.com/itsraiko/MolStudio/issues</a></p>'
+            )
+        else:
+            license_name = t("Belirtilmemiş")
+        dialog.setText(
+            f"<h2>{APP_NAME}</h2>{TAGLINE}<br>© 2026 Alican<br><br>"
+            f'<b>GitHub</b> &nbsp; <a href="{REPOSITORY}">itsraiko/MolStudio</a><br>'
+            f"<b>{t('Lisans')}</b> &nbsp; {escape(license_name)}{summary}"
+        )
+        dialog.exec()
+        dialog.deleteLater()
 
     def _on_env_checked(self, checks):
         """Denetim bitti: bandi guncelle, durum cubuguna ozet yaz."""
         from core.preflight import missing
 
+        if not checks:
+            return          # iptal edilmis denetim; eldeki rapor dursun
         self._env_checks = checks
         miss = missing(checks)
         self.env_banner.show_report(checks)
+        self.dashboard.env.setText(str(len(miss)) + " " + t("araç eksik") if miss else t("Ortam hazır"))
         if miss:
             self.statusBar().showMessage(
-                f"{len(miss)} araç eksik: " + ", ".join(c.name for c in miss)
+                f"{len(miss)} {t('araç eksik')}: " + ", ".join(c.name for c in miss)
             )
         else:
             self.statusBar().showMessage(
-                f"Ortam tamam ({len(checks)} araç)", 8000
+                t("Ortam tamam ({} araç)").format(len(checks)), 8000
             )
 
     def _recheck_env(self):
         """Kurulumdan sonra elle yeniden denetim."""
-        self.statusBar().showMessage("Ortam denetleniyor…")
-        self._env_thread, self._env_worker = start_env_check(self, self.config)
-        self._env_worker.done.connect(self._on_env_checked)
+        if self._env_thread.isRunning():
+            return
+        self.statusBar().showMessage(t("Ortam denetleniyor…"))
+        self._start_check()
+
+    def _start_check(self):
+        self.dashboard.env.setText(t("Ortam denetleniyor…"))
+        self._env_thread, self._env_worker = start_env_check(self, self.config, self._on_env_checked)
 
     def _open_setup(self):
         """Butun kurulum dugmelerini tek pencerede gosterir."""
@@ -212,9 +347,11 @@ class MainWindow(QMainWindow):
         colors = theme.THEMES.get(self.config.theme, theme.DARK)
         icon = _molecule_icon(colors["accent"])
         self.setWindowIcon(icon)
+        if hasattr(self, "tray"):
+            self.tray.setIcon(icon)
         self.brand_icon.setPixmap(icon.pixmap(QSize(26, 26), self.devicePixelRatioF()))
         self.wordmark.setText(f'<span style="color:{colors["accent"]}">Mol</span>Studio')
-        self.theme_button.setText("Koyu tema" if self.config.theme == "light" else "Açık tema")
+        self.theme_button.setText(t("Koyu tema") if self.config.theme == "light" else t("Açık tema"))
 
     def _set_theme(self, mode: str):
         self.config.theme = mode
@@ -236,19 +373,19 @@ class MainWindow(QMainWindow):
         root.setContentsMargins(12, 12, 12, 12)
         root.setSpacing(12)
 
-        self.btn_validate = QPushButton("Yolu Doğrula")
-        self.btn_run = QPushButton("Docking Başlat")
-        self.btn_stop = QPushButton("Durdur")
+        self.btn_validate = QPushButton(t("Yolu Doğrula"))
+        self.btn_run = QPushButton(t("Docking Başlat"))
+        self.btn_stop = QPushButton(t("Durdur"))
         self.btn_run.setEnabled(False)
         self.btn_stop.setEnabled(False)
 
         self.progress_bar = QProgressBar()
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(0)
-        self.progress_bar.setFormat("Hazır")
+        self.progress_bar.setFormat(t("Hazır"))
         self.progress_bar.setMinimumWidth(200)
         self.progress_bar.setMaximumWidth(420)
-        self.elapsed_label = QLabel("Süre: 0 sn")
+        self.elapsed_label = QLabel(t("Süre: 0 sn"))
         self.elapsed_label.setObjectName("hint")
         self.elapsed_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.elapsed_timer = QTimer(self)
@@ -265,10 +402,10 @@ class MainWindow(QMainWindow):
         btns = QHBoxLayout()
         btns.setContentsMargins(0, 0, 0, 0)
         btns.setSpacing(8)
-        self.btn_install = QPushButton("Vina-ACO kur")
+        self.btn_install = QPushButton(t("Vina-ACO kur"))
         self.btn_install.setToolTip(
-            "Vina-ACO'yu klonlayıp derler (CMake + Boost gerekir). "
-            "Kuyruğa bir iş olarak girer; ilerlemesi İşler sekmesinde."
+            t("Vina-ACO'yu klonlayıp derler (CMake + Boost gerekir). "
+              "Kuyruğa bir iş olarak girer; ilerlemesi İşler sekmesinde.")
         )
         btns.addWidget(self.btn_validate)
         btns.addWidget(self.btn_run)
@@ -315,8 +452,8 @@ class MainWindow(QMainWindow):
 
         # Sonuçları sonraki aşamalara aktarma: pozun kalitesi MM-GBSA ve
         # MD'nin tamamını belirlediği için aktarım elle ve açık yapılıyor.
-        self.btn_to_gbsa = QPushButton("İlk 10 pozu MM-GBSA'ya gönder")
-        self.btn_to_md = QPushButton("Seçili pozu MD'ye gönder")
+        self.btn_to_gbsa = QPushButton(t("İlk 10 pozu MM-GBSA'ya gönder"))
+        self.btn_to_md = QPushButton(t("Seçili pozu MD'ye gönder"))
         self.btn_to_gbsa.setEnabled(False)
         self.btn_to_md.setEnabled(False)
         lv.addWidget(self.btn_to_gbsa)
@@ -326,7 +463,7 @@ class MainWindow(QMainWindow):
         self.log_view.setReadOnly(True)
         self.log_view.setMaximumBlockCount(3000)
         self.log_view.setObjectName("log")
-        self.log_view.setPlaceholderText("Çalışma günlüğü burada görünecek.")
+        self.log_view.setPlaceholderText(t("Çalışma günlüğü burada görünecek."))
         self.log_view.setMinimumHeight(56)
         lv.addWidget(self.log_view, 1)
 
@@ -334,7 +471,7 @@ class MainWindow(QMainWindow):
         self.viewer2d.setMinimumWidth(240)
         left.setMinimumWidth(260)
         panels_split.addWidget(left)
-        for title, viewer in (("3D yapı", self.viewer3d), ("2D etkileşimler", self.viewer2d)):
+        for title, viewer in ((t("3D yapı"), self.viewer3d), (t("2D etkileşimler"), self.viewer2d)):
             container = QWidget()
             layout = QVBoxLayout(container)
             layout.setContentsMargins(0, 0, 0, 0)
@@ -352,7 +489,6 @@ class MainWindow(QMainWindow):
         content_split.setStretchFactor(1, 1)
         self._content_split = content_split
         # Gerçek yükseklik ancak yerleşim kurulduktan sonra belli oluyor.
-        QTimer.singleShot(0, self._fit_param_area)
         root.addWidget(content_split, 1)
 
         self.btn_run.setObjectName("primary")
@@ -372,14 +508,17 @@ class MainWindow(QMainWindow):
         target = Path.home() / "tools" / "Vina-ACO"
         existing = find_vina_aco()
         question = (
-            f"Vina-ACO {target} altına kurulacak ve derlenecek.\n"
-            "Gerekli: git, cmake (≥3.16), g++ ve Boost geliştirme paketleri.\n\n"
+            t("Vina-ACO {} altına kurulacak ve derlenecek.").format(target) + "\n"
+            + t("Gerekli: git, cmake (≥3.16), g++ ve Boost geliştirme "
+                "paketleri.") + "\n\n"
         )
         if existing:
-            question += f"Zaten kurulu bir ikili var:\n{existing}\nYeniden derlensin mi?"
+            question += (t("Zaten kurulu bir ikili var:") + f"\n{existing}\n"
+                         + t("Yeniden derlensin mi?"))
         else:
-            question += "Devam edilsin mi?"
-        if QMessageBox.question(self, "Vina-ACO kurulumu", question) != QMessageBox.Yes:
+            question += t("Devam edilsin mi?")
+        if QMessageBox.question(self, t("Vina-ACO kurulumu"),
+                                question) != QMessageBox.Yes:
             return
 
         job = self.jobs.create(
@@ -395,7 +534,7 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------- eylemler ----
     def on_validate(self):
         ok, msg = self.param_panel.validate_all()
-        QMessageBox.information(self, "Doğrulama", msg)
+        QMessageBox.information(self, t("Doğrulama"), msg)
         self.btn_run.setEnabled(ok)
         if ok:
             self.result_panel.set_receptor_path(self.config.receptor or "")
@@ -403,7 +542,7 @@ class MainWindow(QMainWindow):
     def on_run(self):
         params = self.param_panel.collect()
         if not params:
-            QMessageBox.warning(self, "Hata", "Parametreler eksik.")
+            QMessageBox.warning(self, t("Hata"), t("Parametreler eksik."))
             return
         self.result_panel.clear()
         self.log_view.clear()
@@ -424,7 +563,7 @@ class MainWindow(QMainWindow):
         if self.runner.is_running():
             self.runner.cancel()
             self.btn_stop.setEnabled(False)
-            self.statusBar().showMessage("Durduruluyor…")
+            self.statusBar().showMessage(t("Durduruluyor…"))
 
     def on_result_row(self, ligand_name: str, affinity: float, pose: int, out_path: str):
         self.result_panel.add_result(ligand_name, affinity, pose, out_path)
@@ -439,9 +578,11 @@ class MainWindow(QMainWindow):
         if self._run_start_time is not None:
             total_secs = max(0.0, time.monotonic() - self._run_start_time)
         self._run_start_time = None
-        self.elapsed_label.setText(f"Süre: {int(total_secs)} sn" if total_secs else "Süre: 0 sn")
-        full = f"{msg}\nToplam süre: {total_secs:.1f} sn" if total_secs else msg
-        QMessageBox.information(self, "Bitti", full)
+        self.elapsed_label.setText(t("Süre: {} sn").format(int(total_secs)) if total_secs else t("Süre: 0 sn"))
+        full = (f"{msg}\n" + t("Toplam süre: {} sn").format(f"{total_secs:.1f}")
+                if total_secs else msg)
+        notify(self, "Docking", ok)
+        QMessageBox.information(self, t("Bitti"), full)
         self.btn_run.setEnabled(True)
         self.btn_stop.setEnabled(False)
         has_results = self.result_panel.ligand_count() > 0
@@ -465,16 +606,16 @@ class MainWindow(QMainWindow):
 
     def update_elapsed_label(self):
         if self._run_start_time is None:
-            self.elapsed_label.setText("Süre: 0 sn")
+            self.elapsed_label.setText(t("Süre: 0 sn"))
             return
         elapsed = max(0, int(time.monotonic() - self._run_start_time))
-        self.elapsed_label.setText(f"Süre: {elapsed} sn")
+        self.elapsed_label.setText(t("Süre: {} sn").format(elapsed))
 
     # --------------------------------------------- sonraki aşamalara ----
     def _send_to_gbsa(self):
         poses = self.result_panel.best_poses(top_n=10)
         if not poses:
-            QMessageBox.information(self, "MM-GBSA", "Aktarılacak poz yok.")
+            QMessageBox.information(self, "MM-GBSA", t("Aktarılacak poz yok."))
             return
         self.gbsa_panel.add_poses(poses)
         rec = self.config.receptor or ""
@@ -483,21 +624,22 @@ class MainWindow(QMainWindow):
             # yanıltmaktansa alanı boş bırakıp nedenini söylüyoruz.
             QMessageBox.information(
                 self, "MM-GBSA",
-                f"{len(poses)} poz aktarıldı.\n\n"
-                "Reseptör alanını doldurmadım: docking reseptörü PDBQT, "
-                "tleap ise hidrojenli bir PDB istiyor. MM-GBSA sekmesinde "
-                "reseptörün PDB halini seçin."
+                t("{} poz aktarıldı.").format(len(poses)) + "\n\n"
+                + t("Reseptör alanını doldurmadım: docking reseptörü PDBQT, "
+                    "tleap ise hidrojenli bir PDB istiyor. MM-GBSA sekmesinde "
+                    "reseptörün PDB halini seçin.")
             )
         else:
             self.gbsa_panel.ed_rec.setText(rec)
-            QMessageBox.information(self, "MM-GBSA", f"{len(poses)} poz aktarıldı.")
+            QMessageBox.information(self, "MM-GBSA",
+                                    t("{} poz aktarıldı.").format(len(poses)))
         self.tabs.setCurrentIndex(2)
 
     def _send_to_md(self):
         cur = self.result_panel.current_pose()
         if not cur:
             QMessageBox.information(
-                self, "MD", "Önce sonuç tablosundan bir ligand seçin."
+                self, "MD", t("Önce sonuç tablosundan bir ligand seçin.")
             )
             return
         ligand, path = cur
@@ -506,7 +648,7 @@ class MainWindow(QMainWindow):
         if rec and not rec.lower().endswith(".pdbqt"):
             self.md_panel.ed_rec.setText(rec)
         self.tabs.setCurrentIndex(3)
-        self.statusBar().showMessage(f"MD'ye aktarıldı: {ligand}", 5000)
+        self.statusBar().showMessage(t("MD'ye aktarıldı") + f": {ligand}", 5000)
 
     def _use_af3_structure(self, cif_path: str):
         """
@@ -521,16 +663,16 @@ class MainWindow(QMainWindow):
         self.gbsa_panel.ed_rec.setText(cif_path)
         QMessageBox.information(
             self, "AlphaFold3",
-            f"Seçilen yapı panellere yazıldı:\n{cif_path}\n\n"
-            "Bu bir mmCIF. Docking için PDBQT'ye, MD/MM-GBSA için hidrojenli "
-            "PDB'ye çevirmeniz gerekiyor; hangi zincirin ve iyonların "
-            "kalacağına otomatik karar vermiyorum."
+            t("Seçilen yapı panellere yazıldı:") + f"\n{cif_path}\n\n"
+            + t("Bu bir mmCIF. Docking için PDBQT'ye, MD/MM-GBSA için "
+                "hidrojenli PDB'ye çevirmeniz gerekiyor; hangi zincirin ve "
+                "iyonların kalacağına otomatik karar vermiyorum.")
         )
 
     # ------------------------------------------------------- kuyruk ----
     def _on_job_created(self, job_id: str):
         self.job_panel.select_job(job_id)
-        self.statusBar().showMessage("İş kuyruğa alındı ve başlatıldı.", 5000)
+        self.statusBar().showMessage(t("İş kuyruğa alındı ve başlatıldı."), 5000)
 
     def _on_job_finished(self, job_id: str, ok: bool):
         job = self.jobs.get(job_id)
@@ -547,12 +689,35 @@ class MainWindow(QMainWindow):
             self.gbsa_panel.show_results(str(Path(job.dir) / "GBSA.dat"))
         elif job.kind == "af3" and ok and job.outdir:
             self.af3_panel.show_results(job.outdir)
-        state = "bitti" if ok else "başarısız"
-        self.statusBar().showMessage(f"{job.label}: {state}", 10000)
+        notify(self, job.label, ok)
 
     def _refresh_job_tab_title(self):
-        n = self.jobs.running_count()
-        self.tabs.setTabText(self._jobs_tab_index, f"İşler ({n})" if n else "İşler")
+        jobs = self.jobs.all()
+        n = sum(j.status == "RUNNING" for j in jobs)
+        if self.tabs.currentIndex() == 5:
+            self.dashboard.refresh(jobs)
+        self.tabs.setTabText(self._jobs_tab_index, f"{t('İşler')} ({n})" if n else t("İşler"))
+
+        self._layout_sidebar()
+
+    def _force_close(self):
+        """
+        Denetim uzadiysa onu iptal edip kapan.
+
+        cancel_checks() kosan alt sureci olduruyor ve kalanlari atlatiyor,
+        boylece is parcacigi bir saniye icinde donuyor. Donmezse de
+        beklemeye devam ediyoruz: kosan bir QThread'i yok etmektense
+        pencerenin acik kalmasi yeglenir, cunku oteki Qt'yi abort ettiriyor.
+        """
+        if not self._env_thread.isRunning():
+            return                      # normal yoldan zaten kapandi
+        self.statusBar().showMessage(t("Ortam denetimi iptal ediliyor…"))
+        cancel_checks()
+        self._env_thread.quit()
+        if self._env_thread.wait(CLOSE_CANCEL_WAIT_MS):
+            self.close()
+        else:
+            QTimer.singleShot(CLOSE_GRACE_MS, self._force_close)
 
     def closeEvent(self, event):
         """
@@ -561,15 +726,34 @@ class MainWindow(QMainWindow):
         Kuyruktaki işler ayrı oturumlarda koşuyor; arayüzü kapatmak onları
         durdurmaz ve durdurmamalı. Kullanıcıya yalnızca ne olduğunu söylüyoruz.
         """
+        if self.projects.worker.state() != self.projects.worker.ProcessState.NotRunning:
+            event.ignore()
+            self.statusBar().showMessage(t("Arşiv işlemi sürüyor…"))
+            return
         n = self.jobs.running_count()
+        if self._env_thread.isRunning():
+            # Denetim bitene kadar kapanmayi erteliyoruz: QThread pencerenin
+            # cocugu, kosarken yok edilirse Qt abort ediyor. Ama sinirsiz
+            # beklemiyoruz; takilmis bir arac pencereyi rehin alamasin diye
+            # once nazikce bekleyip sonra denetimi iptal ediyoruz.
+            event.ignore()
+            self.statusBar().showMessage(t("Ortam denetimi bittiğinde kapanacak…"))
+            self._env_thread.finished.connect(self.close, Qt.UniqueConnection)
+            QTimer.singleShot(CLOSE_GRACE_MS, self._force_close)
+            if not self._env_thread.isRunning():
+                QTimer.singleShot(0, self.close)
+            return
+        self.dashboard.gpu.kill()
+        self.dashboard.gpu.waitForFinished(500)
         if n:
             QMessageBox.information(
-                self, "Koşan işler",
-                f"{n} iş arka planda koşmaya devam edecek.\n"
-                "Durdurmak isterseniz İşler sekmesinden iptal edin."
+                self, t("Koşan işler"),
+                t("{} iş arka planda koşmaya devam edecek.").format(n) + "\n"
+                + t("Durdurmak isterseniz İşler sekmesinden iptal edin.")
             )
         if self.runner.is_running():
             self.runner.cancel()
+        self.tray.hide()
         event.accept()
 
 

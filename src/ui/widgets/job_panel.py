@@ -6,6 +6,7 @@ ilerleyen ya da ölen bir iş, açıldığında doğru görünür.
 """
 from __future__ import annotations
 
+from ui.preferences import t
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer, Signal
@@ -56,9 +57,9 @@ class JobPanel(QWidget):
         bar = QHBoxLayout()
         bar.setSpacing(6)
         self.lbl_summary = QLabel("—")
-        self.btn_cancel = QPushButton("İptal et")
-        self.btn_open = QPushButton("Dizini aç")
-        self.btn_purge = QPushButton("Bitenleri temizle")
+        self.btn_cancel = QPushButton(t("İptal et"))
+        self.btn_open = QPushButton(t("Dizini aç"))
+        self.btn_purge = QPushButton(t("Bitenleri temizle"))
         for b in (self.btn_cancel, self.btn_open, self.btn_purge):
             b.setEnabled(False)
         self.btn_purge.setEnabled(True)
@@ -72,7 +73,7 @@ class JobPanel(QWidget):
         split.setChildrenCollapsible(False)
 
         self.table = QTableWidget(0, 5)
-        self.table.setHorizontalHeaderLabels(["Tür", "İş", "Durum", "Süre", "Ayrıntı"])
+        self.table.setHorizontalHeaderLabels([t("Tür"), t("İş"), t("Durum"), t("Süre"), t("Ayrıntı")])
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         self.table.setSelectionMode(QTableWidget.SingleSelection)
         self.table.setEditTriggers(QTableWidget.NoEditTriggers)
@@ -89,7 +90,7 @@ class JobPanel(QWidget):
         mono.setStyleHint(QFont.Monospace)
         mono.setPointSize(9)
         self.log.setFont(mono)
-        self.log.setPlaceholderText("Bir iş seçin; logu burada akar.")
+        self.log.setPlaceholderText(t("Bir iş seçin; logu burada akar."))
         split.addWidget(self.log)
         split.setSizes([520, 760])
         root.addWidget(split, 1)
@@ -147,7 +148,7 @@ class JobPanel(QWidget):
         self.table.resizeColumnsToContents()
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
         self.lbl_summary.setText(
-            f"{len(jobs)} iş · {n_running} koşuyor" if jobs else "Kuyruk boş"
+            t("{} iş · {} koşuyor").format(len(jobs), n_running) if jobs else t("Kuyruk boş")
         )
         self._refresh_log()
 
@@ -210,9 +211,9 @@ class JobPanel(QWidget):
         if not job:
             return
         if QMessageBox.question(
-            self, "İptal", f"'{job.label}' durdurulsun mu?\n"
-            "Koşan süreç ve alt süreçleri sonlandırılır; şimdiye kadar yazılmış "
-            "dosyalar silinmez."
+            self, t("İptal"), f"'{job.label}' " + t("durdurulsun mu?") + "\n"
+            + t("Koşan süreç ve alt süreçleri sonlandırılır; şimdiye kadar "
+                "yazılmış dosyalar silinmez.")
         ) != QMessageBox.Yes:
             return
         job.cancel()
@@ -231,19 +232,20 @@ class JobPanel(QWidget):
         active = sum(1 for j in self._jobs() if j.active)
         total = len(self._jobs())
         if total - active == 0:
-            QMessageBox.information(self, "Temizle", "Silinecek bitmiş iş yok.")
+            QMessageBox.information(self, t("Temizle"), t("Silinecek bitmiş iş yok."))
             return
         if QMessageBox.question(
-            self, "Temizle",
-            f"{total - active} bitmiş işin kaydı silinsin mi?\n"
-            "Sonuç dizinlerine dokunulmaz, yalnızca kuyruk kaydı ve log silinir."
+            self, t("Temizle"),
+            f"{total - active} " + t("bitmiş işin kaydı silinsin mi?") + "\n"
+            + t("Sonuç dizinlerine dokunulmaz, yalnızca kuyruk kaydı ve log "
+                "silinir.")
         ) != QMessageBox.Yes:
             return
         n = self.manager.purge_finished()
         self._selected = None
         self.log.clear()
         self.refresh()
-        QMessageBox.information(self, "Temizle", f"{n} iş kaydı silindi.")
+        QMessageBox.information(self, t("Temizle"), f"{n} " + t("iş kaydı silindi."))
 
     def set_theme(self, mode: str):
         self._status_color = theme.status_colors(mode)
@@ -251,5 +253,6 @@ class JobPanel(QWidget):
 
     def select_job(self, job_id: str):
         """Yeni kurulan bir işi seçili hale getir (panel onu açar)."""
+        self._known_status.setdefault(job_id, QUEUED)
         self._selected = job_id
         self.refresh()

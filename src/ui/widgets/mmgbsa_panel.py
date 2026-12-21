@@ -13,6 +13,7 @@ geldiği için deneysel bir ΔG gibi okunmaya çok açık.
 """
 from __future__ import annotations
 
+from ui.preferences import t
 from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
@@ -44,21 +45,21 @@ class MMGBSAPanel(SetupJobMixin, QWidget):
         root.setSpacing(8)
 
         # ---- girdi ----
-        gb = QGroupBox("Girdi")
+        gb = QGroupBox(t("Girdi"))
         form = QFormLayout(gb)
         form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
 
         self.ed_rec = QLineEdit(self.config.receptor)
-        self.ed_rec.setPlaceholderText("hidrojenli reseptör PDB (PDBQT değil)")
-        btn_rec = QPushButton("Seç…")
+        self.ed_rec.setPlaceholderText(t("hidrojenli reseptör PDB (PDBQT değil)"))
+        btn_rec = QPushButton(t("Seç…"))
         row = QHBoxLayout(); row.setContentsMargins(0, 0, 0, 0)
         row.addWidget(self.ed_rec); row.addWidget(btn_rec)
-        form.addRow("Reseptör (PDB):", row)
+        form.addRow(t("Reseptör (PDB):"), row)
 
         self.lbl_rec_note = QLabel(
-            "Reseptör tleap'e otomatik hazırlanır: disülfitler CYX'e, metale bakan "
-            "histidinler HID/HIE'ye çevrilir ve ne yapıldığı loga yazılır. tleap "
-            "bunları PDB'den kendisi çıkaramaz."
+            t("Reseptör tleap'e otomatik hazırlanır: disülfitler CYX'e, "
+              "metale bakan histidinler HID/HIE'ye çevrilir ve ne yapıldığı "
+              "loga yazılır. tleap bunları PDB'den kendisi çıkaramaz.")
         )
         self.lbl_rec_note.setWordWrap(True)
         self.lbl_rec_note.setObjectName("hint")
@@ -73,54 +74,54 @@ class MMGBSAPanel(SetupJobMixin, QWidget):
             self.cmb_amber.setCurrentText(detected.path)
         elif self.config.amber_env:
             self.cmb_amber.setCurrentText(self.config.amber_env)
-        form.addRow("AmberTools ortamı:", self.cmb_amber)
+        form.addRow(t("AmberTools ortamı:"), self.cmb_amber)
 
         self.sp_par = QSpinBox(); self.sp_par.setRange(1, 64)
         self.sp_par.setValue(int(self.config.gbsa_parallel))
-        self.cb_keep = QCheckBox("ara dosyaları sakla (hata ayıklama)")
+        self.cb_keep = QCheckBox(t("ara dosyaları sakla (hata ayıklama)"))
         row2 = QHBoxLayout(); row2.setContentsMargins(0, 0, 0, 0)
-        row2.addWidget(QLabel("paralel:")); row2.addWidget(self.sp_par)
+        row2.addWidget(QLabel(t("paralel:"))); row2.addWidget(self.sp_par)
         row2.addWidget(self.cb_keep); row2.addStretch()
-        form.addRow("Koşu:", row2)
+        form.addRow(t("Koşu:"), row2)
         root.addWidget(gb)
 
         # ---- pozlar ----
-        gb2 = QGroupBox("Pozlar")
+        gb2 = QGroupBox(t("Pozlar"))
         v = QVBoxLayout(gb2)
         bar = QHBoxLayout(); bar.setContentsMargins(0, 0, 0, 0)
-        self.btn_from_dock = QPushButton("Docking sonuçlarından al")
-        self.btn_add = QPushButton("Dosya ekle…")
-        self.btn_add_dir = QPushButton("Klasör ekle…")
-        self.btn_clear = QPushButton("Temizle")
+        self.btn_from_dock = QPushButton(t("Docking sonuçlarından al"))
+        self.btn_add = QPushButton(t("Dosya ekle…"))
+        self.btn_add_dir = QPushButton(t("Klasör ekle…"))
+        self.btn_clear = QPushButton(t("Temizle"))
         for b in (self.btn_from_dock, self.btn_add, self.btn_add_dir, self.btn_clear):
             bar.addWidget(b)
         bar.addStretch()
         v.addLayout(bar)
 
         self.list = QTableWidget(0, 2)
-        self.list.setHorizontalHeaderLabels(["Ligand", "Poz dosyası"])
+        self.list.setHorizontalHeaderLabels(["Ligand", t("Poz dosyası")])
         self.list.setEditTriggers(QTableWidget.NoEditTriggers)
         self.list.verticalHeader().setVisible(False)
         self.list.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
         v.addWidget(self.list)
         root.addWidget(gb2, 1)
 
-        self.btn_install = QPushButton("AmberTools kur")
+        self.btn_install = QPushButton(t("AmberTools kur"))
         self.btn_install.setToolTip(
-            "MM-GBSA'nın tamamı bu pakette: antechamber, parmchk2, tleap, "
-            "sander ve MMPBSA.py. Ayrı bir MMPBSA kurulumu yok."
+            t("MM-GBSA'nın tamamı bu pakette: antechamber, parmchk2, tleap, "
+              "sander ve MMPBSA.py. Ayrı bir MMPBSA kurulumu yok.")
         )
-        self.btn_env = QPushButton("Ortamı denetle")
-        self.btn_run = QPushButton("MM-GBSA başlat")
+        self.btn_env = QPushButton(t("Ortamı denetle"))
+        self.btn_run = QPushButton(t("MM-GBSA başlat"))
         self.btn_run.setObjectName("primary")
         run_bar = QHBoxLayout(); run_bar.setContentsMargins(0, 0, 0, 0)
-        self.lbl_count = QLabel("0 poz")
+        self.lbl_count = QLabel(t("0 poz"))
         run_bar.addWidget(self.btn_install); run_bar.addWidget(self.btn_env)
         run_bar.addWidget(self.lbl_count); run_bar.addStretch(); run_bar.addWidget(self.btn_run)
         root.addLayout(run_bar)
 
         # ---- sonuçlar ----
-        gb3 = QGroupBox("Sonuçlar")
+        gb3 = QGroupBox(t("Sonuçlar"))
         v3 = QVBoxLayout(gb3)
         self.table = QTableWidget(0, 2)
         self.table.setHorizontalHeaderLabels(["Ligand", "ΔG (kcal/mol)"])
@@ -129,10 +130,11 @@ class MMGBSAPanel(SetupJobMixin, QWidget):
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         v3.addWidget(self.table)
         note = QLabel(
-            "Bu sayı bir yeniden sıralama ölçüsüdür, mutlak bağlanma serbest "
-            "enerjisi değil: tek kareden hesaplanır, entropi içermez ve işaretiyle "
-            "büyüklüğü minimizasyon seçimlerine duyarlıdır. Ki/IC50 ile "
-            "karşılaştırırken sıralamaya bakın, değere değil."
+            t("Bu sayı bir yeniden sıralama ölçüsüdür, mutlak bağlanma "
+              "serbest enerjisi değil: tek kareden hesaplanır, entropi "
+              "içermez ve işaretiyle büyüklüğü minimizasyon seçimlerine "
+              "duyarlıdır. Ki/IC50 ile karşılaştırırken sıralamaya bakın, "
+              "değere değil.")
         )
         note.setWordWrap(True)
         note.setObjectName("warn")
@@ -154,7 +156,7 @@ class MMGBSAPanel(SetupJobMixin, QWidget):
         for r, (label, path) in enumerate(self._poses):
             self.list.setItem(r, 0, QTableWidgetItem(label))
             self.list.setItem(r, 1, QTableWidgetItem(path))
-        self.lbl_count.setText(f"{len(self._poses)} poz")
+        self.lbl_count.setText(t("{} poz").format(len(self._poses)))
 
     def add_poses(self, poses: list[tuple[str, str]]):
         """Docking sekmesinden gelen (ligand, poz yolu) çiftleri."""
@@ -165,16 +167,17 @@ class MMGBSAPanel(SetupJobMixin, QWidget):
         self._refresh_list()
 
     def _add_files(self):
-        paths, _ = QFileDialog.getOpenFileNames(self, "Poz dosyaları", "", "PDBQT (*.pdbqt)")
+        paths, _ = QFileDialog.getOpenFileNames(
+            self, t("Poz dosyaları"), "", "PDBQT (*.pdbqt)")
         self.add_poses([(Path(p).stem, p) for p in paths])
 
     def _add_dir(self):
-        d = QFileDialog.getExistingDirectory(self, "Poz klasörü")
+        d = QFileDialog.getExistingDirectory(self, t("Poz klasörü"))
         if not d:
             return
         files = sorted(Path(d).glob("*.pdbqt"))
         if not files:
-            QMessageBox.information(self, "Klasör", "Bu klasörde .pdbqt yok.")
+            QMessageBox.information(self, t("Klasör"), t("Bu klasörde .pdbqt yok."))
             return
         self.add_poses([(f.stem, str(f)) for f in files])
 
@@ -183,7 +186,8 @@ class MMGBSAPanel(SetupJobMixin, QWidget):
         self._refresh_list()
 
     def _pick_rec(self):
-        p, _ = QFileDialog.getOpenFileName(self, "Reseptör PDB", "", "PDB (*.pdb *.ent)")
+        p, _ = QFileDialog.getOpenFileName(
+            self, t("Reseptör PDB"), "", "PDB (*.pdb *.ent)")
         if p:
             self.ed_rec.setText(p)
 
@@ -196,15 +200,15 @@ class MMGBSAPanel(SetupJobMixin, QWidget):
             return
         amber = find_amber_env(self.config.amber_env)
         q = (
-            f"AmberTools conda-forge'dan '{ENV_NAME}' ortamına kurulacak.\n"
-            f"Kurulumu yapan: {launcher}\n"
-            "İndirme birkaç GB, kurulum dakikalar sürebilir.\n\n"
+            t("AmberTools conda-forge'dan '{}' ortamına kurulacak.").format(ENV_NAME) + "\n"
+            + t("Kurulumu yapan") + f": {launcher}\n"
+            + t("İndirme birkaç GB, kurulum dakikalar sürebilir.") + "\n\n"
         )
         if amber.ok:
-            q += (f"Zaten çalışan bir kurulum var:\n{amber.path}\n"
-                  "Yine de kurulsun mu?")
+            q += (t("Zaten çalışan bir kurulum var:") + f"\n{amber.path}\n"
+                  + t("Yine de kurulsun mu?"))
         else:
-            q += "Devam edilsin mi?"
+            q += t("Devam edilsin mi?")
         if self._launch_setup_job(
             kind="setup", label="AmberTools kurulumu",
             script=build_amber_script(launcher),
@@ -215,8 +219,8 @@ class MMGBSAPanel(SetupJobMixin, QWidget):
             # "Ortami denetle"ye basinca find_amber_env zaten bulacak.
             QMessageBox.information(
                 self, "AmberTools",
-                "Kurulum İşler sekmesinde başladı.\n\n"
-                "Bitince bu sekmede 'Ortamı denetle'ye basın."
+                t("Kurulum İşler sekmesinde başladı.") + "\n\n"
+                + t("Bitince bu sekmede 'Ortamı denetle'ye basın.")
             )
 
     def _check_env(self):
@@ -229,30 +233,33 @@ class MMGBSAPanel(SetupJobMixin, QWidget):
         if amber.ok:
             self.config.amber_env = amber.path
             self.config.save()
-        QMessageBox.information(self, "Ortam", "\n".join(lines))
+        QMessageBox.information(self, t("Ortam"), "\n".join(lines))
 
     def _start(self):
         rec = Path(self.ed_rec.text().strip() or ".").expanduser()
         if not rec.is_file():
-            QMessageBox.warning(self, "Reseptör", "Geçerli bir reseptör PDB dosyası seçin.")
+            QMessageBox.warning(self, t("Reseptör"),
+                                t("Geçerli bir reseptör PDB dosyası seçin."))
             return
         if rec.suffix.lower() == ".pdbqt":
             QMessageBox.warning(
-                self, "Reseptör",
-                "PDBQT değil PDB gerekiyor: tleap PDBQT'nin atom tiplerini ve "
-                "kısmi yüklerini okuyamaz. Reseptörü hidrojenli bir PDB olarak verin."
+                self, t("Reseptör"),
+                t("PDBQT değil PDB gerekiyor: tleap PDBQT'nin atom tiplerini "
+                  "ve kısmi yüklerini okuyamaz. Reseptörü hidrojenli bir PDB "
+                  "olarak verin.")
             )
             return
         if not self._poses:
-            QMessageBox.warning(self, "Pozlar", "En az bir poz ekleyin.")
+            QMessageBox.warning(self, t("Pozlar"), t("En az bir poz ekleyin."))
             return
 
         amber = find_amber_env(self.cmb_amber.currentText().strip())
         if not amber.ok:
             QMessageBox.critical(
                 self, "AmberTools",
-                amber.detail or "AmberTools bulunamadı.\n"
-                "antechamber, parmchk2, tleap, sander, ambpdb ve MMPBSA.py gerekli."
+                amber.detail or (t("AmberTools bulunamadı.") + "\n"
+                + t("antechamber, parmchk2, tleap, sander, ambpdb ve "
+                    "MMPBSA.py gerekli."))
             )
             return
 
@@ -260,8 +267,8 @@ class MMGBSAPanel(SetupJobMixin, QWidget):
         if not obabel.ok:
             QMessageBox.critical(
                 self, "OpenBabel",
-                "obabel bulunamadı: docking pozunu (.pdbqt) antechamber'ın "
-                "okuyabileceği .mol2'ye çevirmek için gerekli."
+                t("obabel bulunamadı: docking pozunu (.pdbqt) antechamber'ın "
+                  "okuyabileceği .mol2'ye çevirmek için gerekli.")
             )
             return
 

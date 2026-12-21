@@ -1,0 +1,59 @@
+MolStudio Academic and Non-Commercial Use License
+
+Copyright (c) 2026 Alican. All rights reserved except as granted below.
+
+1. Scope and permission
+
+Alican grants you a non-exclusive, royalty-free right to download, install,
+copy, run and privately modify the original MolStudio software and
+documentation for non-commercial purposes, including academic research,
+education and personal use. Keep this license and the copyright notice
+with all copies. These terms also apply to your use of modified copies.
+
+2. Required attribution
+
+If you publish, present or share work produced using MolStudio, credit
+Alican and MolStudio and include the repository URL in the methods,
+acknowledgments, references or accompanying materials. This applies to
+articles, theses, reports, presentations and shared results. A suggested
+citation is
+
+    Alican (2026). MolStudio: Integrated Molecular Modeling Suite
+    [Computer software]. https://github.com/itsraiko/MolStudio
+
+You may also include the version or commit used. No publication or
+public disclosure of private work is required.
+
+3. Prior written permission for commercial use
+
+Any commercial use requires prior written permission from Alican. This
+includes internal commercial research and development, paid consulting,
+work performed for a commercial client's benefit, resale and integration
+into a commercial product or service. This applies even if the software
+is never distributed and even if the user is an academic institution.
+Attribution or sending a request alone does not grant permission.
+
+Request written permission before use by opening an issue at
+https://github.com/itsraiko/MolStudio/issues or by contacting the
+copyright holder through the contact details on that repository.
+
+4. Other rights and third-party materials
+
+Redistribution of MolStudio or modified copies and sublicensing require
+separate written permission. This license does not limit rights granted
+by applicable law or by separate agreements with the rights holder.
+
+Third-party software, libraries, models, data and other third-party
+materials remain subject to their own terms. This license grants no
+additional rights to those materials.
+
+MolStudio redistributes 3Dmol.js (BSD-3-Clause) in src/ui/static/. Its
+notice is kept in src/ui/static/3Dmol-LICENSE.txt and must be retained
+in any redistribution.
+
+5. Disclaimer
+
+To the extent permitted by applicable law, the software is provided
+"as is", without warranties of any kind. The copyright holder is not
+liable for damages arising from use of the software to the extent that
+liability may be excluded under applicable law.

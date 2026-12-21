@@ -1,3 +1,4 @@
+from ui.preferences import t
 from PySide6.QtWidgets import (
     QWidget, QFormLayout, QLineEdit, QPushButton, QFileDialog,
     QHBoxLayout, QComboBox, QDoubleSpinBox, QSpinBox, QMessageBox, QLabel
@@ -25,33 +26,33 @@ class ParamPanel(QWidget):
         # --- Vina-ACO binary ---
         self.ed_bin = QLineEdit(self.config.vina_bin or find_vina_aco())
         self.ed_bin.setPlaceholderText("…/Vina-ACO/bin/vina_aco")
-        btn_bin = QPushButton("Seç…")
+        btn_bin = QPushButton(t("Seç…"))
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(6)
         row.addWidget(self.ed_bin)
         row.addWidget(btn_bin)
-        form.addRow("Vina-ACO Yolu:", row)
+        form.addRow(t("Vina-ACO Yolu:"), row)
 
         # --- Receptor PDBQT ---
         self.ed_receptor = QLineEdit(self.config.receptor)
-        btn_rec = QPushButton("Seç…")
+        btn_rec = QPushButton(t("Seç…"))
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(6)
         row.addWidget(self.ed_receptor)
         row.addWidget(btn_rec)
-        form.addRow("Reseptör (PDBQT):", row)
+        form.addRow(t("Reseptör (PDBQT):"), row)
 
         # --- Ligand Folder ---
         self.ed_lig_dir = QLineEdit(self.config.ligand_dir)
-        btn_lig = QPushButton("Seç…")
+        btn_lig = QPushButton(t("Seç…"))
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(6)
         row.addWidget(self.ed_lig_dir)
         row.addWidget(btn_lig)
-        form.addRow("Ligand Klasörü:", row)
+        form.addRow(t("Ligand Klasörü:"), row)
 
         # --- Grid box (Center & Size) ---
         def spinbox():
@@ -87,8 +88,9 @@ class ParamPanel(QWidget):
         form.addRow("Center (x,y,z):", rowc)
         form.addRow("Size (x,y,z):", rows)
 
-        self.btn_autosite = QPushButton("AutoSite ile Bul")
-        self.btn_autosite.setToolTip("AutoSite ile bağlanma cebini bul ve kutuyu doldur")
+        self.btn_autosite = QPushButton(t("AutoSite ile Bul"))
+        self.btn_autosite.setToolTip(
+            t("AutoSite ile bağlanma cebini bul ve kutuyu doldur"))
         auto_row = QHBoxLayout()
         auto_row.setContentsMargins(0, 0, 0, 0)
         auto_row.setSpacing(6)
@@ -98,37 +100,37 @@ class ParamPanel(QWidget):
 
         # --- Arama algoritması (Vina-ACO) ---
         self.cmb_search = QComboBox()
-        self.cmb_search.addItem("ACO — karınca kolonisi", "aco")
-        self.cmb_search.addItem("MC — Vina Monte Carlo (stok davranış)", "mc")
+        self.cmb_search.addItem(t("ACO — karınca kolonisi"), "aco")
+        self.cmb_search.addItem(t("MC — Vina Monte Carlo (stok davranış)"), "mc")
         self.cmb_search.setCurrentIndex(0 if self.config.search == "aco" else 1)
-        form.addRow("Arama:", self.cmb_search)
+        form.addRow(t("Arama:"), self.cmb_search)
 
         self.cmb_preset = QComboBox()
         for key, label in ACO_PRESETS:
-            self.cmb_preset.addItem(label, key)
+            self.cmb_preset.addItem(t(label), key)
         i = self.cmb_preset.findData(self.config.aco_preset)
         self.cmb_preset.setCurrentIndex(i if i >= 0 else 1)
-        self.lbl_preset_hint = QLabel(PRESET_HINTS.get(self.config.aco_preset, ""))
+        self.lbl_preset_hint = QLabel(t(PRESET_HINTS.get(self.config.aco_preset, "")))
         self.lbl_preset_hint.setWordWrap(True)
         self.lbl_preset_hint.setObjectName("hint")
         preset_col = QHBoxLayout()
         preset_col.setContentsMargins(0, 0, 0, 0)
         preset_col.addWidget(self.cmb_preset, 1)
-        form.addRow("ACO ön ayarı:", preset_col)
+        form.addRow(t("ACO ön ayarı:"), preset_col)
         form.addRow("", self.lbl_preset_hint)
 
         self.cmb_variant = QComboBox()
-        self.cmb_variant.addItem("ACO_R — çözüm arşivi (varsayılan)", "acor")
-        self.cmb_variant.addItem("MMAS — PLANTS benzeri, karşılaştırma için", "mmas")
+        self.cmb_variant.addItem(t("ACO_R — çözüm arşivi (varsayılan)"), "acor")
+        self.cmb_variant.addItem(t("MMAS — PLANTS benzeri, karşılaştırma için"), "mmas")
         j = self.cmb_variant.findData(self.config.aco_variant)
         self.cmb_variant.setCurrentIndex(j if j >= 0 else 0)
-        form.addRow("ACO varyantı:", self.cmb_variant)
+        form.addRow(t("ACO varyantı:"), self.cmb_variant)
 
         self.cmb_scoring = QComboBox()
         self.cmb_scoring.addItems(["vina", "vinardo", "ad4"])
         k = self.cmb_scoring.findText(self.config.scoring)
         self.cmb_scoring.setCurrentIndex(k if k >= 0 else 0)
-        form.addRow("Skorlama:", self.cmb_scoring)
+        form.addRow(t("Skorlama:"), self.cmb_scoring)
 
         def intbox(lo, hi, val, suffix="", special=""):
             sb = QSpinBox()
@@ -141,24 +143,24 @@ class ParamPanel(QWidget):
             return sb
 
         ncpu = os.cpu_count() or 1
-        self.sp_cpu = intbox(0, 256, int(self.config.cpu), special=f"otomatik ({ncpu})")
-        self.sp_exh = intbox(0, 512, int(self.config.exhaustiveness), special="ön ayardan")
+        self.sp_cpu = intbox(0, 256, int(self.config.cpu), special=t("otomatik") + f" ({ncpu})")
+        self.sp_exh = intbox(0, 512, int(self.config.exhaustiveness), special=t("ön ayardan"))
         self.sp_modes = intbox(1, 99, int(self.config.num_modes))
-        self.sp_seed = intbox(0, 2_000_000_000, int(self.config.seed), special="rastgele")
+        self.sp_seed = intbox(0, 2_000_000_000, int(self.config.seed), special=t("rastgele"))
 
         row_run = QHBoxLayout()
         row_run.setContentsMargins(0, 0, 0, 0)
         row_run.setSpacing(6)
-        for lbl, w in (("CPU", self.sp_cpu), ("koloni", self.sp_exh),
-                       ("poz", self.sp_modes), ("tohum", self.sp_seed)):
+        for lbl, w in (("CPU", self.sp_cpu), (t("koloni"), self.sp_exh),
+                       (t("poz"), self.sp_modes), (t("tohum"), self.sp_seed)):
             row_run.addWidget(QLabel(lbl + ":"))
             row_run.addWidget(w)
         row_run.addStretch()
-        form.addRow("Koşu:", row_run)
+        form.addRow(t("Koşu:"), row_run)
 
         self.sp_exh.setToolTip(
-            "ACO'da bu bağımsız koloni sayısıdır (Vina MC'deki anlamı değil); "
-            "0 bırakılırsa vina_aco kendi varsayılanını kullanır."
+            t("ACO'da bu bağımsız koloni sayısıdır (Vina MC'deki anlamı "
+              "değil); 0 bırakılırsa vina_aco kendi varsayılanını kullanır.")
         )
 
         self.cmb_search.currentIndexChanged.connect(self._sync_search_mode)
@@ -177,17 +179,19 @@ class ParamPanel(QWidget):
 
     # ---------- Dosya Seçiciler ----------
     def pick_bin(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Vina-CUDA Binarisi", "", "Executables (*)")
+        path, _ = QFileDialog.getOpenFileName(
+            self, t("Vina-ACO ikilisi"), "", "Executables (*)")
         if path:
             self.ed_bin.setText(path)
 
     def pick_rec(self):
-        path, _ = QFileDialog.getOpenFileName(self, "PDBQT Reseptör", "", "PDBQT Files (*.pdbqt)")
+        path, _ = QFileDialog.getOpenFileName(
+            self, t("PDBQT Reseptör"), "", "PDBQT Files (*.pdbqt)")
         if path:
             self.ed_receptor.setText(path)
 
     def pick_lig_dir(self):
-        path = QFileDialog.getExistingDirectory(self, "Ligand Klasörü")
+        path = QFileDialog.getExistingDirectory(self, t("Ligand Klasörü"))
         if path:
             self.ed_lig_dir.setText(path)
 
@@ -198,11 +202,11 @@ class ParamPanel(QWidget):
         lig = Path(self.ed_lig_dir.text()).expanduser()
 
         if not bin_path.exists():
-            return False, "Vina-ACO yolu bulunamadı."
+            return False, t("Vina-ACO yolu bulunamadı.")
         if not rec.exists():
-            return False, "Reseptör PDBQT bulunamadı."
+            return False, t("Reseptör PDBQT bulunamadı.")
         if not lig.exists():
-            return False, "Ligand klasörü bulunamadı."
+            return False, t("Ligand klasörü bulunamadı.")
 
         # Kaydet
         self.config.vina_bin = str(bin_path)
@@ -220,7 +224,7 @@ class ParamPanel(QWidget):
         self.config.seed = self.sp_seed.value()
         self.config.save()
 
-        return True, "Tüm yollar ve parametreler geçerli görünüyor."
+        return True, t("Tüm yollar ve parametreler geçerli görünüyor.")
 
     # ---------- Parametre Toplama ----------
     def collect(self):
@@ -250,13 +254,14 @@ class ParamPanel(QWidget):
         for w in (self.cmb_preset, self.cmb_variant, self.lbl_preset_hint):
             w.setEnabled(aco)
         self.sp_exh.setToolTip(
-            "ACO'da bağımsız koloni sayısı; 0 -> ön ayardan."
+            t("ACO'da bağımsız koloni sayısı; 0 -> ön ayardan.")
             if aco else
-            "Vina MC'de arama yoğunluğu (stok varsayılan 8)."
+            t("Vina MC'de arama yoğunluğu (stok varsayılan 8).")
         )
 
     def _sync_preset_hint(self):
-        self.lbl_preset_hint.setText(PRESET_HINTS.get(self.cmb_preset.currentData(), ""))
+        self.lbl_preset_hint.setText(
+            t(PRESET_HINTS.get(self.cmb_preset.currentData(), "")))
 
     # ---------- AutoSite ----------
     def on_autosite_clicked(self):
@@ -265,7 +270,8 @@ class ParamPanel(QWidget):
 
         receptor = Path(self.ed_receptor.text()).expanduser()
         if not receptor.exists():
-            QMessageBox.warning(self, "AutoSite", "Önce geçerli bir reseptör PDBQT dosyası seçin.")
+            QMessageBox.warning(self, "AutoSite",
+                                t("Önce geçerli bir reseptör PDBQT dosyası seçin."))
             return
 
         self._set_autosite_busy(True)
@@ -286,7 +292,7 @@ class ParamPanel(QWidget):
     def _set_autosite_busy(self, busy: bool):
         if busy:
             self.btn_autosite.setEnabled(False)
-            self.btn_autosite.setText("AutoSite çalışıyor...")
+            self.btn_autosite.setText(t("AutoSite çalışıyor..."))
         else:
             self.btn_autosite.setEnabled(True)
             self.btn_autosite.setText(self._autosite_default_text)
@@ -326,19 +332,20 @@ class ParamPanel(QWidget):
 
         extra = []
         if result.score is not None:
-            extra.append(f"Skor: {result.score:.3f}")
+            extra.append(t("Skor") + f": {result.score:.3f}")
         if result.points is not None:
-            extra.append(f"Nokta sayısı: {int(result.points)}")
+            extra.append(t("Nokta sayısı") + f": {int(result.points)}")
         if result.radius_gyration is not None:
             extra.append(f"Rg: {result.radius_gyration:.2f}")
         if extra:
             lines.append(", ".join(extra))
-        lines.append("Değerler alana işlendi. Kaydetmek için 'Yolu Doğrula' butonunu kullanabilirsiniz.")
+        lines.append(t("Değerler alana işlendi. Kaydetmek için 'Yolu Doğrula' "
+                       "butonunu kullanabilirsiniz."))
 
         QMessageBox.information(self, "AutoSite", "\n".join(lines))
 
     def _on_autosite_failed(self, payload):
-        message = "AutoSite çalıştırılırken hata oluştu."
+        message = t("AutoSite çalıştırılırken hata oluştu.")
         details = ""
 
         if isinstance(payload, AutoSiteError):

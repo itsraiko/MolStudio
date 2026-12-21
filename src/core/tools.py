@@ -14,6 +14,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -39,12 +40,58 @@ class ToolInfo:
         return bool(self.path)
 
 
+# Koşan denetim alt süreçleri. Ortam denetimi araç başına bir süreç
+# çalıştırıyor; takılmış bir araç 20 saniye boyunca pencereyi kapanmaktan
+# alıkoyuyordu. cancel_checks() hem koşanı öldürüyor hem kalanları atlatıyor.
+_LIVE: set = set()
+_LIVE_LOCK = threading.Lock()
+_CANCELLED = threading.Event()
+
+
+def cancel_checks() -> None:
+    """Koşan ortam denetimini iptal et: canlıyı öldür, kalanı atla."""
+    _CANCELLED.set()
+    with _LIVE_LOCK:
+        live = list(_LIVE)
+    for proc in live:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+
+
+def resume_checks() -> None:
+    """İptali geri al; yeni bir denetimden önce çağrılır."""
+    _CANCELLED.clear()
+
+
+def checks_cancelled() -> bool:
+    return _CANCELLED.is_set()
+
+
 def _run_capture(cmd: list[str], timeout: int = 20) -> str:
+    if _CANCELLED.is_set():
+        return ""
     try:
-        proc = subprocess.run(cmd, text=True, capture_output=True, timeout=timeout)
-        return (proc.stdout or "") + (proc.stderr or "")
+        proc = subprocess.Popen(cmd, text=True,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     except Exception:
         return ""
+    with _LIVE_LOCK:
+        _LIVE.add(proc)
+    try:
+        out, err = proc.communicate(timeout=timeout)
+        return (out or "") + (err or "")
+    except Exception:
+        try:
+            proc.kill()
+            proc.communicate(timeout=5)
+        except Exception:
+            pass
+        return ""
+    finally:
+        with _LIVE_LOCK:
+            _LIVE.discard(proc)
 
 
 def list_conda_envs() -> list[str]:

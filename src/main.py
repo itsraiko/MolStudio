@@ -36,7 +36,11 @@ def main():
     # boyunca sistem temasıyla çizilip göz kırpıyor.
     theme.apply_theme(app, Config.load().theme)
     win = MainWindow()
-    win.show()
+    from ui.preferences import Intro, settings
+    if settings.value("splash", True, type=bool):
+        intro = Intro(win)
+    else:
+        win.show()
     sys.exit(app.exec())
 
 

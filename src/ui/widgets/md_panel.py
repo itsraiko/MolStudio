@@ -10,6 +10,7 @@ gerekmemeli.
 """
 from __future__ import annotations
 
+from ui.preferences import t
 import os
 from pathlib import Path
 
@@ -43,46 +44,47 @@ class MDPanel(SetupJobMixin, QWidget):
         root.setSpacing(8)
 
         # ---- sistem ----
-        gb = QGroupBox("Sistem")
+        gb = QGroupBox(t("Sistem"))
         form = QFormLayout(gb)
         form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
 
         self.ed_rec = QLineEdit(self.config.receptor)
-        self.ed_rec.setPlaceholderText("reseptör PDB")
-        btn_rec = QPushButton("Seç…")
+        self.ed_rec.setPlaceholderText(t("reseptör PDB"))
+        btn_rec = QPushButton(t("Seç…"))
         r1 = QHBoxLayout(); r1.setContentsMargins(0, 0, 0, 0)
         r1.addWidget(self.ed_rec); r1.addWidget(btn_rec)
-        form.addRow("Reseptör (PDB):", r1)
+        form.addRow(t("Reseptör (PDB):"), r1)
 
         self.ed_lig = QLineEdit()
-        self.ed_lig.setPlaceholderText("docking pozu (.pdbqt) ya da .mol2 / .sdf")
-        btn_lig = QPushButton("Seç…")
+        self.ed_lig.setPlaceholderText(
+            t("docking pozu (.pdbqt) ya da .mol2 / .sdf"))
+        btn_lig = QPushButton(t("Seç…"))
         r2 = QHBoxLayout(); r2.setContentsMargins(0, 0, 0, 0)
         r2.addWidget(self.ed_lig); r2.addWidget(btn_lig)
-        form.addRow("Ligand pozu:", r2)
+        form.addRow(t("Ligand pozu:"), r2)
 
         self.sp_charge = QSpinBox()
         self.sp_charge.setRange(-10, 10)
         self.sp_charge.setValue(0)
-        self.cb_auto_charge = QCheckBox("yükü dosyadan hesapla")
+        self.cb_auto_charge = QCheckBox(t("yükü dosyadan hesapla"))
         self.cb_auto_charge.setChecked(True)
         self.cb_auto_charge.setToolTip(
-            "mol2'deki kısmi yüklerin toplamını en yakın tam sayıya yuvarlar. "
-            "Yük yanlışsa antechamber/sqm başka bir molekülü parametrize eder "
-            "ve bunu hiçbir yerde söylemez."
+            t("mol2'deki kısmi yüklerin toplamını en yakın tam sayıya "
+              "yuvarlar. Yük yanlışsa antechamber/sqm başka bir molekülü "
+              "parametrize eder ve bunu hiçbir yerde söylemez.")
         )
         r3 = QHBoxLayout(); r3.setContentsMargins(0, 0, 0, 0)
-        r3.addWidget(self.cb_auto_charge); r3.addWidget(QLabel("net yük:"))
+        r3.addWidget(self.cb_auto_charge); r3.addWidget(QLabel(t("net yük:")))
         r3.addWidget(self.sp_charge); r3.addStretch()
-        form.addRow("Ligand yükü:", r3)
+        form.addRow(t("Ligand yükü:"), r3)
 
         self.ed_resname = QLineEdit("LIG")
         self.ed_resname.setMaxLength(3)
-        form.addRow("Ligand residü adı:", self.ed_resname)
+        form.addRow(t("Ligand residü adı:"), self.ed_resname)
         root.addWidget(gb)
 
         # ---- kuvvet alanı / kutu ----
-        gb2 = QGroupBox("Kuvvet alanı ve kutu")
+        gb2 = QGroupBox(t("Kuvvet alanı ve kutu"))
         f2 = QFormLayout(gb2)
 
         # Listeler kurulu GROMACS'in top/ dizininden okunuyor. Sabit bir
@@ -92,7 +94,7 @@ class MDPanel(SetupJobMixin, QWidget):
         self.cmb_ff = QComboBox()
         self.cmb_water = QComboBox()
         f2.addRow("Protein FF:", self.cmb_ff)
-        f2.addRow("Su modeli:", self.cmb_water)
+        f2.addRow(t("Su modeli:"), self.cmb_water)
 
         self.lbl_ff_note = QLabel()
         self.lbl_ff_note.setWordWrap(True)
@@ -116,13 +118,13 @@ class MDPanel(SetupJobMixin, QWidget):
         self.sp_salt = QDoubleSpinBox(); self.sp_salt.setRange(0.0, 1.0)
         self.sp_salt.setSingleStep(0.05); self.sp_salt.setValue(0.15); self.sp_salt.setSuffix(" M")
         r4 = QHBoxLayout(); r4.setContentsMargins(0, 0, 0, 0)
-        r4.addWidget(self.cmb_box); r4.addWidget(QLabel("kenar:")); r4.addWidget(self.sp_dist)
-        r4.addWidget(QLabel("tuz:")); r4.addWidget(self.sp_salt); r4.addStretch()
-        f2.addRow("Kutu:", r4)
+        r4.addWidget(self.cmb_box); r4.addWidget(QLabel(t("kenar:"))); r4.addWidget(self.sp_dist)
+        r4.addWidget(QLabel(t("tuz:"))); r4.addWidget(self.sp_salt); r4.addStretch()
+        f2.addRow(t("Kutu:"), r4)
         root.addWidget(gb2)
 
         # ---- koşu ----
-        gb3 = QGroupBox("Koşu")
+        gb3 = QGroupBox(t("Koşu"))
         f3 = QFormLayout(gb3)
 
         self.sp_ns = QDoubleSpinBox(); self.sp_ns.setRange(0.1, 10000)
@@ -135,43 +137,46 @@ class MDPanel(SetupJobMixin, QWidget):
         self.sp_npt = QSpinBox(); self.sp_npt.setRange(10, 20000)
         self.sp_npt.setValue(500); self.sp_npt.setSuffix(" ps")
         r5 = QHBoxLayout(); r5.setContentsMargins(0, 0, 0, 0)
-        r5.addWidget(QLabel("üretim:")); r5.addWidget(self.sp_ns)
+        r5.addWidget(QLabel(t("üretim:"))); r5.addWidget(self.sp_ns)
         r5.addWidget(QLabel("NVT:")); r5.addWidget(self.sp_nvt)
         r5.addWidget(QLabel("NPT:")); r5.addWidget(self.sp_npt)
         r5.addWidget(QLabel("T:")); r5.addWidget(self.sp_temp)
         r5.addStretch()
-        f3.addRow("Süreler:", r5)
+        f3.addRow(t("Süreler:"), r5)
 
-        self.cb_gpu = QCheckBox("GPU kullan (-nb/-pme/-bonded gpu)")
+        self.cb_gpu = QCheckBox(t("GPU kullan (-nb/-pme/-bonded gpu)"))
         self.cb_gpu.setChecked(bool(self.config.md_gpu))
         self.sp_omp = QSpinBox(); self.sp_omp.setRange(1, 128)
         self.sp_omp.setValue(min(int(self.config.md_ntomp), os.cpu_count() or 8))
-        self.cb_prep_only = QCheckBox("yalnızca sistemi hazırla (koşma)")
+        self.cb_prep_only = QCheckBox(t("yalnızca sistemi hazırla (koşma)"))
         self.cb_prep_only.setToolTip(
-            "Topoloji, kutu, çözücü ve index üretilir; EM/NVT/NPT/üretim "
-            "koşulmaz. Sistemi başka bir makinede (örn. kümede) koşacaksanız."
+            t("Topoloji, kutu, çözücü ve index üretilir; EM/NVT/NPT/üretim "
+              "koşulmaz. Sistemi başka bir makinede (örn. kümede) "
+              "koşacaksanız.")
         )
         r6 = QHBoxLayout(); r6.setContentsMargins(0, 0, 0, 0)
-        r6.addWidget(self.cb_gpu); r6.addWidget(QLabel("OpenMP iş parçacığı:"))
+        r6.addWidget(self.cb_gpu); r6.addWidget(QLabel(t("OpenMP iş parçacığı:")))
         r6.addWidget(self.sp_omp); r6.addWidget(self.cb_prep_only); r6.addStretch()
-        f3.addRow("Donanım:", r6)
+        f3.addRow(t("Donanım:"), r6)
 
         self.lbl_resume = QLabel(
-            "İş yarıda kalırsa aynı işi yeniden başlatmak kaldığı yerden devam eder: "
-            "tamamlanmış adımlar atlanır, üretim checkpoint'ten (-cpi) sürer."
+            t("İş yarıda kalırsa aynı işi yeniden başlatmak kaldığı yerden "
+              "devam eder: tamamlanmış adımlar atlanır, üretim "
+              "checkpoint'ten (-cpi) sürer.")
         )
         self.lbl_resume.setWordWrap(True)
         self.lbl_resume.setObjectName("hint")
         f3.addRow("", self.lbl_resume)
 
-        self.btn_install = QPushButton("acpype kur")
-        self.btn_gmx = QPushButton("GROMACS kur")
+        self.btn_install = QPushButton(t("acpype kur"))
+        self.btn_gmx = QPushButton(t("GROMACS kur"))
         self.btn_gmx.setToolTip(
-            "Kaynaktan, CUDA ile, ~/tools altına derler (sudo gerekmez). "
-            "Kuvvet alanları GROMACS'in kendisiyle gelir, ayrıca kurulmaz."
+            t("Kaynaktan, CUDA ile, ~/tools altına derler (sudo gerekmez). "
+              "Kuvvet alanları GROMACS'in kendisiyle gelir, ayrıca "
+              "kurulmaz.")
         )
-        self.btn_env = QPushButton("Ortamı denetle")
-        self.btn_run = QPushButton("MD başlat")
+        self.btn_env = QPushButton(t("Ortamı denetle"))
+        self.btn_run = QPushButton(t("MD başlat"))
         self.btn_run.setObjectName("primary")
         bar = QHBoxLayout(); bar.setContentsMargins(0, 0, 0, 0)
         bar.addWidget(self.btn_install); bar.addWidget(self.btn_gmx)
@@ -191,13 +196,14 @@ class MDPanel(SetupJobMixin, QWidget):
         self.btn_gmx.clicked.connect(self._install_gromacs)
 
     def _pick_rec(self):
-        p, _ = QFileDialog.getOpenFileName(self, "Reseptör PDB", "", "PDB (*.pdb *.ent)")
+        p, _ = QFileDialog.getOpenFileName(
+            self, t("Reseptör PDB"), "", "PDB (*.pdb *.ent)")
         if p:
             self.ed_rec.setText(p)
 
     def _pick_lig(self):
         p, _ = QFileDialog.getOpenFileName(
-            self, "Ligand pozu", "", "Ligand (*.pdbqt *.mol2 *.sdf *.pdb)"
+            self, t("Ligand pozu"), "", "Ligand (*.pdbqt *.mol2 *.sdf *.pdb)"
         )
         if p:
             self.ed_lig.setText(p)
@@ -247,10 +253,11 @@ class MDPanel(SetupJobMixin, QWidget):
         self.cmb_water.blockSignals(False)
 
         self.lbl_ff_note.setText(
-            "Ligand her durumda GAFF2 / AM1-BCC ile parametrize edilir (acpype). "
-            f"Protein kuvvet alanları ve su modelleri kurulu GROMACS'ten okunuyor"
+            t("Ligand her durumda GAFF2 / AM1-BCC ile parametrize edilir "
+              "(acpype). Protein kuvvet alanları ve su modelleri kurulu "
+              "GROMACS'ten okunuyor")
             + (f" ({self._gmx_path})." if self._gmx_path else
-               "; gmx bulunamadı, yedek liste gösteriliyor.")
+               t("; gmx bulunamadı, yedek liste gösteriliyor."))
         )
         self._sync_ff_warning(self.cmb_water.currentText())
 
@@ -259,9 +266,10 @@ class MDPanel(SetupJobMixin, QWidget):
         native = md.FF_NATIVE_WATER.get(ff, "")
         if native and water and water != native:
             self.lbl_ff_warn.setText(
-                f"Uyarı: {ff} kuvvet alanı {native} suyu içinde türetildi; "
-                f"{water} ile koşmak parametrizasyonun dışına çıkmaktır. "
-                "Kasıtlı bir karşılaştırma yapmıyorsan geri al."
+                t("Uyarı: {ff} kuvvet alanı {native} suyu içinde "
+                  "türetildi; {water} ile koşmak parametrizasyonun dışına "
+                  "çıkmaktır. Kasıtlı bir karşılaştırma yapmıyorsan geri "
+                  "al.").format(ff=ff, native=native, water=water)
             )
             self.lbl_ff_warn.setVisible(True)
         else:
@@ -274,22 +282,24 @@ class MDPanel(SetupJobMixin, QWidget):
         acp = find_acpype(self.config.acpype_env)
         gmx = find_gmx(self.config.gmx_bin)
         q = (
-            f"acpype + openbabel conda-forge'dan '{ENV_NAME}' ortamına "
-            "kurulacak (AmberTools'u bağımlılık olarak getirir).\n"
-            f"Kurulumu yapan: {launcher}\n"
-            "İndirme birkaç GB.\n\n"
+            t("acpype + openbabel conda-forge'dan '{}' ortamına kurulacak "
+              "(AmberTools'u bağımlılık olarak getirir).").format(ENV_NAME) + "\n"
+            + t("Kurulumu yapan") + f": {launcher}\n"
+            + t("İndirme birkaç GB.") + "\n\n"
         )
         if acp.ok:
-            q += f"Zaten çalışan bir acpype var:\n{acp.path}\nYine de kurulsun mu?"
+            q += (t("Zaten çalışan bir acpype var:") + f"\n{acp.path}\n"
+                  + t("Yine de kurulsun mu?"))
         else:
-            q += "Devam edilsin mi?"
+            q += t("Devam edilsin mi?")
         if not gmx.ok:
             # GROMACS'i buradan kurmuyoruz ve bunu sessizce gecmiyoruz:
             # conda-forge gromacs'i CPU derlemesi, kullanicinin kendi CUDA
             # derlemesinin yerine gecerse MD 100 kat yavaslar.
-            q += ("\n\nNot: GROMACS da bulunamadı. Bu tuş GROMACS kurmaz: "
-                  "conda'daki paket CPU derlemesi ve GPU'nuzu kullanmaz. "
-                  "GROMACS'i CUDA ile kendiniz derleyin.")
+            q += "\n\n" + t("Not: GROMACS da bulunamadı. Bu tuş GROMACS "
+                             "kurmaz: conda'daki paket CPU derlemesi ve "
+                             "GPU'nuzu kullanmaz. GROMACS'i CUDA ile "
+                             "kendiniz derleyin.")
         if self._launch_setup_job(
             kind="setup", label="acpype kurulumu",
             script=build_acpype_script(launcher),
@@ -297,8 +307,8 @@ class MDPanel(SetupJobMixin, QWidget):
         ):
             QMessageBox.information(
                 self, "acpype",
-                "Kurulum İşler sekmesinde başladı.\n\n"
-                "Bitince bu sekmede 'Ortamı denetle'ye basın."
+                t("Kurulum İşler sekmesinde başladı.") + "\n\n"
+                + t("Bitince bu sekmede 'Ortamı denetle'ye basın.")
             )
 
     def _install_gromacs(self):
@@ -314,20 +324,21 @@ class MDPanel(SetupJobMixin, QWidget):
         base = _P.home() / "tools"
         gmx = find_gmx(self.config.gmx_bin)
         q = (
-            f"GROMACS kaynaktan derlenip {base}/gromacs-<sürüm> altına "
-            "kurulacak (sudo gerekmez).\n\n"
-            "Gerekli: CUDA Toolkit (nvcc), cmake, make, g++.\n"
-            "Derleme 20–60 dakika sürebilir; paralellik boş belleğe göre "
-            "sınırlanır (nproc kadar nvcc bu makinede belleği taşırır).\n\n"
-            "Not: kuvvet alanları — ff19SB dahil — GROMACS'in kendisiyle "
-            "gelir, ayrıca kurulmaz.\n\n"
+            t("GROMACS kaynaktan derlenip {}/gromacs-<sürüm> altına "
+              "kurulacak (sudo gerekmez).").format(base) + "\n\n"
+            + t("Gerekli: CUDA Toolkit (nvcc), cmake, make, g++.") + "\n"
+            + t("Derleme 20–60 dakika sürebilir; paralellik boş belleğe göre "
+                "sınırlanır (nproc kadar nvcc bu makinede belleği "
+                "taşırır).") + "\n\n"
+            + t("Not: kuvvet alanları — ff19SB dahil — GROMACS'in kendisiyle "
+                "gelir, ayrıca kurulmaz.") + "\n\n"
         )
         if gmx.ok:
-            q += (f"Zaten kurulu:\n{gmx.path}\n({gmx.version}"
+            q += (t("Zaten kurulu:") + f"\n{gmx.path}\n({gmx.version}"
                   + (f", {gmx.detail}" if gmx.detail else "")
-                  + ")\nYine de yeni bir sürüm derlensin mi?")
+                  + ")\n" + t("Yine de yeni bir sürüm derlensin mi?"))
         else:
-            q += "Devam edilsin mi?"
+            q += t("Devam edilsin mi?")
         if self._launch_setup_job(
             kind="setup", label="GROMACS derleme",
             script=build_gromacs_script(prefix_base=base),
@@ -335,9 +346,9 @@ class MDPanel(SetupJobMixin, QWidget):
         ):
             QMessageBox.information(
                 self, "GROMACS",
-                "Derleme İşler sekmesinde başladı; uzun sürer.\n\n"
-                "Bitince bu sekmede 'Ortamı denetle'ye basın: yeni kurulum "
-                "~/tools altında kendiliğinden bulunur."
+                t("Derleme İşler sekmesinde başladı; uzun sürer.") + "\n\n"
+                + t("Bitince bu sekmede 'Ortamı denetle'ye basın: yeni "
+                    "kurulum ~/tools altında kendiliğinden bulunur.")
             )
 
     def _check_env(self):
@@ -345,46 +356,50 @@ class MDPanel(SetupJobMixin, QWidget):
         acp = find_acpype(self.config.acpype_env)
         ob = find_obabel()
         lines = []
-        for t in (gmx, acp, ob):
-            mark = "✓" if t.ok else "✗"
-            lines.append(f"{mark} {t.name}: {t.path or t.detail}"
-                         + (f"  ({t.version})" if t.version else "")
-                         + (f"  [{t.detail}]" if t.ok and t.detail else ""))
-        QMessageBox.information(self, "MD ortamı", "\n".join(lines))
+        for tool in (gmx, acp, ob):
+            mark = "✓" if tool.ok else "✗"
+            lines.append(f"{mark} {tool.name}: {tool.path or tool.detail}"
+                         + (f"  ({tool.version})" if tool.version else "")
+                         + (f"  [{tool.detail}]" if tool.ok and tool.detail else ""))
+        QMessageBox.information(self, t("MD ortamı"), "\n".join(lines))
 
     def _start(self):
         rec = Path(self.ed_rec.text().strip() or ".").expanduser()
         lig = Path(self.ed_lig.text().strip() or ".").expanduser()
         if not rec.is_file():
-            QMessageBox.warning(self, "Reseptör", "Geçerli bir reseptör PDB dosyası seçin.")
+            QMessageBox.warning(self, t("Reseptör"),
+                                t("Geçerli bir reseptör PDB dosyası seçin."))
             return
         if rec.suffix.lower() == ".pdbqt":
             QMessageBox.warning(
-                self, "Reseptör",
-                "pdb2gmx PDBQT okumaz: reseptörü PDB olarak verin."
+                self, t("Reseptör"),
+                t("pdb2gmx PDBQT okumaz: reseptörü PDB olarak verin.")
             )
             return
         if not lig.is_file():
-            QMessageBox.warning(self, "Ligand", "Geçerli bir ligand pozu seçin.")
+            QMessageBox.warning(self, "Ligand", t("Geçerli bir ligand pozu seçin."))
             return
 
         gmx = find_gmx(self.config.gmx_bin)
         if not gmx.ok:
-            QMessageBox.critical(self, "GROMACS", gmx.detail or "gmx bulunamadı.")
+            QMessageBox.critical(self, "GROMACS", gmx.detail or t("gmx bulunamadı."))
             return
         acp = find_acpype(self.config.acpype_env)
         if not acp.ok:
             QMessageBox.critical(
                 self, "acpype",
-                "acpype bulunamadı: ligandın GAFF2 topolojisi onsuz üretilemez.\n"
-                "Kurulum: pip install acpype (AmberTools ortamının içine)."
+                t("acpype bulunamadı: ligandın GAFF2 topolojisi onsuz "
+                  "üretilemez.") + "\n"
+                + t("Kurulum: pip install acpype (AmberTools ortamının "
+                    "içine).")
             )
             return
         ob = find_obabel()
         if lig.suffix.lower() in (".pdbqt", ".pdb") and not ob.ok:
             QMessageBox.critical(
                 self, "OpenBabel",
-                "obabel bulunamadı: .pdbqt pozunu .mol2'ye çevirmek için gerekli."
+                t("obabel bulunamadı: .pdbqt pozunu .mol2'ye çevirmek için "
+                  "gerekli.")
             )
             return
 
@@ -439,7 +454,7 @@ class MDPanel(SetupJobMixin, QWidget):
                 prep_only=prep_only,
             )
 
-        label = f"{lig.stem} · {'hazırlık' if prep_only else f'{md_ns:g} ns'}"
+        label = f"{lig.stem} · " + (t("hazırlık") if prep_only else f"{md_ns:g} ns")
         job = self.manager.create(
             "md", label, make_script,
             params={"receptor": str(rec), "ligand": str(lig), "ns": md_ns},

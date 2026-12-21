@@ -1,3 +1,4 @@
+from ui.preferences import t
 from PySide6.QtWidgets import (
     QWidget,
     QVBoxLayout,
@@ -25,7 +26,7 @@ class ResultPanel(QWidget):
         layout.setContentsMargins(8, 8, 8, 8)
         layout.setSpacing(8)
         self.table = QTableWidget(0, 3)
-        self.table.setHorizontalHeaderLabels(["Ligand", "En İyi Affinity", "Seçili Poz"])
+        self.table.setHorizontalHeaderLabels(["Ligand", t("En İyi Affinity"), t("Seçili Poz")])
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.verticalHeader().setVisible(False)
         self.table.setAlternatingRowColors(True)
@@ -33,7 +34,7 @@ class ResultPanel(QWidget):
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         layout.addWidget(self.table)
 
-        self.btn_sort = QPushButton("Skora göre sırala (en iyi önce)")
+        self.btn_sort = QPushButton(t("Skora göre sırala (en iyi önce)"))
         layout.addWidget(self.btn_sort)
 
         self.btn_sort.clicked.connect(self.sort_by_affinity)
@@ -174,8 +175,8 @@ class ResultPanel(QWidget):
         current = entry.get("selected", 0)
         selection, ok = QInputDialog.getItem(
             self,
-            f"{ligand} Poz Seç",
-            "Görüntülenecek pozu seçin:",
+            f"{ligand} " + t("Poz Seç"),
+            t("Görüntülenecek pozu seçin:"),
             items,
             current,
             False,

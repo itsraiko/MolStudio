@@ -54,13 +54,13 @@ def find_vina_aco(preferred: str = "") -> str:
 
 
 def version(bin_path: str) -> str:
-    import subprocess
+    # core.tools._run_capture uzerinden: iptal edilebilir olmasi icin.
+    # Dogrudan subprocess.run cagirinca takilan bir ikili, pencerenin
+    # kapanmasini 20 saniye bekletiyordu.
+    from core.tools import _run_capture
 
-    try:
-        out = subprocess.run([bin_path, "--version"], text=True, capture_output=True, timeout=20)
-        return (out.stdout or out.stderr or "").strip().splitlines()[0]
-    except Exception:
-        return ""
+    out = _run_capture([bin_path, "--version"]).strip().splitlines()
+    return out[0] if out else ""
 
 
 def build_setup_script(target_dir: Path) -> str:

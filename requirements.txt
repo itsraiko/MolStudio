@@ -6,11 +6,15 @@ PySide6>=6.6
 PySide6-Addons>=6.6
 py3Dmol
 
-# Veri ve 2D etkileşim haritası
+# Veri, grafikler ve 2D etkileşim haritası
 numpy
 pandas
+matplotlib>=3.7
 pandamap>=4.1.0
 
 # Not: Vina-ACO, AlphaFold3, AmberTools, GROMACS ve acpype pip ile kurulmaz;
 # README'deki ilgili bölümlere bakın. Her sekmedeki "Ortamı denetle" düğmesi
 # neyin eksik olduğunu söyler.
+
+# Testler yalnızca standart kütüphaneyi kullanıyor, ek paket gerekmiyor:
+#   PYTHONPATH=src python -m unittest discover -s tests
