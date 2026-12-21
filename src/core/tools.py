@@ -123,6 +123,10 @@ def find_gmx(preferred: str = "") -> ToolInfo:
         "/usr/local/gromacs/bin/gmx",
         shutil.which("gmx_mpi") or "",
     ]
+    # "GROMACS kur" dugmesi sudo istememek icin ev dizinine kuruyor;
+    # en yeni surum once denensin diye ters siralaniyor.
+    for d in sorted(Path.home().glob("tools/gromacs-*"), reverse=True):
+        cands.append(str(d / "bin" / "gmx"))
     for env in list_conda_envs():
         cands.append(env_bin(env, "gmx"))
     for c in cands:
@@ -133,7 +137,15 @@ def find_gmx(preferred: str = "") -> ToolInfo:
                 if "GROMACS version" in line:
                     ver = line.split(":", 1)[-1].strip()
                     break
-            gpu = "CUDA" if "GPU support:        CUDA" in out or "GPU support:  CUDA" in out else ""
+            # 'GPU support:' ile deger arasindaki bosluk sayisi surume gore
+            # degisiyor; sabit bosluklu karsilastirma CUDA'li bir derlemeyi
+            # CPU gibi gosteriyordu.
+            gpu = ""
+            for line in out.splitlines():
+                if line.strip().lower().startswith("gpu support:"):
+                    val = line.split(":", 1)[1].strip()
+                    gpu = "" if val.lower() in ("disabled", "none", "") else val
+                    break
             return ToolInfo("GROMACS", str(Path(c).expanduser()), ver, gpu)
     return ToolInfo("GROMACS", detail="gmx bulunamadi")
 

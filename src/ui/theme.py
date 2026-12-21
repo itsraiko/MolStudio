@@ -5,31 +5,20 @@ Arayüz teması.
 yalnızca renk sözlüğü değişerek üretiliyor — böylece birinde düzeltilen
 bir ayrıntı ötekinde eksik kalmıyor.
 
-Renkler keyfi değil:
-
-* Zemin saf siyah ya da saf beyaz değil. Saf siyah üstünde açık metin
-  halelenir, saf beyaz uzun oturumlarda yorar. Koyu temada zemin mavimsi
-  bir arduvaz (#1b1f27), açık temada hafif sıcak bir kağıt (#f4f2ee).
-* Vurgu rengi tek: mavi-yeşil (teal). Veri gösteren bir arayüzde vurgu
-  rengini çoğaltmak, rengin anlam taşıdığı yerleri (durum, skor) okunmaz
-  hale getiriyor.
-* Durum renkleri (koşuyor / bitti / başarısız / uyarı) her iki temada da
-  zemine göre ayrı seçildi; aynı yeşil, beyaz üstünde okunurken koyu
-  zeminde soluyor.
 """
 from __future__ import annotations
 
 from PySide6.QtGui import QColor, QPalette
 
 DARK = {
-    "bg":        "#1b1f27",   # pencere zemini
-    "surface":   "#232833",   # panel / giriş alanı
-    "surface2":  "#2b3140",   # tablo başlığı, seçili olmayan sekme
-    "border":    "#3a4152",
+    "bg":        "#101725",   # pencere zemini
+    "surface":   "#192437",   # panel / giriş alanı
+    "surface2":  "#233249",   # tablo başlığı, seçili olmayan sekme
+    "border":    "#394d66",
     "text":      "#e8eaed",
-    "text_dim":  "#9aa3b2",
-    "accent":    "#2dd4bf",
-    "accent_dim":"#1d9c8e",
+    "text_dim":  "#b0bed2",
+    "accent":    "#52e1cd",
+    "accent_dim":"#33bbaa",
     "accent_fg": "#06231f",
     "ok":        "#4ade80",
     "warn":      "#fbbf24",
@@ -39,12 +28,12 @@ DARK = {
 }
 
 LIGHT = {
-    "bg":        "#f4f2ee",
+    "bg":        "#f2f6fb",
     "surface":   "#ffffff",
-    "surface2":  "#e9e6e0",
-    "border":    "#cdc8c0",
+    "surface2":  "#e4edf7",
+    "border":    "#bbcada",
     "text":      "#22262c",
-    "text_dim":  "#6b7280",
+    "text_dim":  "#52647b",
     "accent":    "#0f766e",
     "accent_dim":"#115e59",
     "accent_fg": "#ffffff",
@@ -149,6 +138,38 @@ QTabBar::tab:selected {{
     border-bottom: 2px solid {c['accent']};
 }}
 
+QLabel#brand {{
+    font-size: 19px;
+    font-weight: bold;
+    color: {c['text']};
+}}
+QTabBar#navigation::tab {{
+    padding: 11px 17px;
+    font-weight: 600;
+    border-top-left-radius: 7px;
+    border-top-right-radius: 7px;
+}}
+QTabBar#navigation::tab:hover {{ background: {c['surface']}; }}
+QTabBar#navigation::tab:selected {{
+    background: {c['surface2']};
+    color: {c['accent']};
+    border-bottom: 3px solid {c['accent']};
+}}
+QPushButton#themeSwitch {{ margin: 2px 12px 4px 0; padding: 4px 12px; }}
+QWidget#commandBar {{
+    background: {c['surface']};
+    border: 1px solid {c['border']};
+    border-radius: 9px;
+}}
+QLabel {{ background: transparent; }}
+QLabel#viewerTitle {{
+    background: {c['surface2']};
+    padding: 7px 12px;
+    border-radius: 5px;
+    font-weight: 600;
+}}
+QSplitter::handle:hover {{ background: {c['accent_dim']}; }}
+
 /* ---- gruplar ---- */
 QGroupBox {{
     border: 1px solid {c['border']};
@@ -245,18 +266,6 @@ QPushButton#danger:hover {{
 QCheckBox, QRadioButton {{
     spacing: 7px;
 }}
-QCheckBox::indicator, QRadioButton::indicator {{
-    width: 15px;
-    height: 15px;
-    border: 1px solid {c['border']};
-    border-radius: 3px;
-    background: {c['surface']};
-}}
-QCheckBox::indicator:checked {{
-    background: {c['accent']};
-    border-color: {c['accent']};
-}}
-
 /* ---- tablolar ---- */
 QTableWidget, QTableView, QTreeView, QListView {{
     background: {c['surface']};

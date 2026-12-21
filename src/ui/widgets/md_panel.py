@@ -23,7 +23,9 @@ from PySide6.QtWidgets import (
 from core import md
 from core.config import Config
 from core.jobs import JobManager
-from core.setup_jobs import ENV_NAME, build_acpype_script
+from core.setup_jobs import (
+    ENV_NAME, build_acpype_script, build_gromacs_script,
+)
 from ui.widgets.setup_mixin import SetupJobMixin
 from core.tools import find_acpype, find_gmx, find_obabel
 
@@ -163,11 +165,17 @@ class MDPanel(SetupJobMixin, QWidget):
         f3.addRow("", self.lbl_resume)
 
         self.btn_install = QPushButton("acpype kur")
+        self.btn_gmx = QPushButton("GROMACS kur")
+        self.btn_gmx.setToolTip(
+            "Kaynaktan, CUDA ile, ~/tools altına derler (sudo gerekmez). "
+            "Kuvvet alanları GROMACS'in kendisiyle gelir, ayrıca kurulmaz."
+        )
         self.btn_env = QPushButton("Ortamı denetle")
         self.btn_run = QPushButton("MD başlat")
         self.btn_run.setObjectName("primary")
         bar = QHBoxLayout(); bar.setContentsMargins(0, 0, 0, 0)
-        bar.addWidget(self.btn_install); bar.addWidget(self.btn_env)
+        bar.addWidget(self.btn_install); bar.addWidget(self.btn_gmx)
+        bar.addWidget(self.btn_env)
         bar.addStretch(); bar.addWidget(self.btn_run)
         f3.addRow("", bar)
         root.addWidget(gb3)
@@ -180,6 +188,7 @@ class MDPanel(SetupJobMixin, QWidget):
         self.btn_env.clicked.connect(self._check_env)
         self.btn_run.clicked.connect(self._start)
         self.btn_install.clicked.connect(self._install_acpype)
+        self.btn_gmx.clicked.connect(self._install_gromacs)
 
     def _pick_rec(self):
         p, _ = QFileDialog.getOpenFileName(self, "Reseptör PDB", "", "PDB (*.pdb *.ent)")
@@ -290,6 +299,45 @@ class MDPanel(SetupJobMixin, QWidget):
                 self, "acpype",
                 "Kurulum İşler sekmesinde başladı.\n\n"
                 "Bitince bu sekmede 'Ortamı denetle'ye basın."
+            )
+
+    def _install_gromacs(self):
+        """
+        GROMACS'i kaynaktan, CUDA ile derleyen is.
+
+        conda paketi bilerek kullanilmiyor: CPU derlemesi ve kullanicinin
+        CUDA derlemesinin onune gecerse MD'yi sessizce iki mertebe
+        yavaslatir. Ev dizinine kuruyoruz, sudo gerekmiyor.
+        """
+        from pathlib import Path as _P
+
+        base = _P.home() / "tools"
+        gmx = find_gmx(self.config.gmx_bin)
+        q = (
+            f"GROMACS kaynaktan derlenip {base}/gromacs-<sürüm> altına "
+            "kurulacak (sudo gerekmez).\n\n"
+            "Gerekli: CUDA Toolkit (nvcc), cmake, make, g++.\n"
+            "Derleme 20–60 dakika sürebilir; paralellik boş belleğe göre "
+            "sınırlanır (nproc kadar nvcc bu makinede belleği taşırır).\n\n"
+            "Not: kuvvet alanları — ff19SB dahil — GROMACS'in kendisiyle "
+            "gelir, ayrıca kurulmaz.\n\n"
+        )
+        if gmx.ok:
+            q += (f"Zaten kurulu:\n{gmx.path}\n({gmx.version}"
+                  + (f", {gmx.detail}" if gmx.detail else "")
+                  + ")\nYine de yeni bir sürüm derlensin mi?")
+        else:
+            q += "Devam edilsin mi?"
+        if self._launch_setup_job(
+            kind="setup", label="GROMACS derleme",
+            script=build_gromacs_script(prefix_base=base),
+            question=q, title="GROMACS kurulumu",
+        ):
+            QMessageBox.information(
+                self, "GROMACS",
+                "Derleme İşler sekmesinde başladı; uzun sürer.\n\n"
+                "Bitince bu sekmede 'Ortamı denetle'ye basın: yeni kurulum "
+                "~/tools altında kendiliğinden bulunur."
             )
 
     def _check_env(self):

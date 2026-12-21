@@ -33,7 +33,7 @@ class ResultPanel(QWidget):
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         layout.addWidget(self.table)
 
-        self.btn_sort = QPushButton("Skora Göre Sırala (En İyi → En Kötü)")
+        self.btn_sort = QPushButton("Skora göre sırala (en iyi önce)")
         layout.addWidget(self.btn_sort)
 
         self.btn_sort.clicked.connect(self.sort_by_affinity)

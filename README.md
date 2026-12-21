@@ -1,4 +1,6 @@
-# Vina-ACO GUI
+# MolStudio
+
+*Integrated Molecular Modeling Suite*
 
 Docking, yapı tahmini, yeniden skorlama ve moleküler dinamiği tek arayüzde
 toplayan bir PySide6 uygulaması.
@@ -30,25 +32,40 @@ araç yalnızca kendi sekmesini etkiler.
 
 ### Kurulum düğmeleri
 
-Her sekmede kendi aracını kuran bir düğme var. Hepsi iş kuyruğuna düşer, yani
-arayüzü kapatsanız da sürer ve logu kalır.
+**Hepsi tek yerde: `Araçlar → Kurulum ve ortam…` (Ctrl+K).** O pencere her dış
+aracı, bulunup bulunmadığını ve kendi kurulum düğmesini bir arada gösterir.
+Aynı düğmeler ilgili sekmelerin altında da duruyor.
 
-| Sekme | Düğme | Ne yapar | Sınırı |
+| Araç | Nerede | Ne yapar | Sınırı |
 |---|---|---|---|
-| Docking | **Vina-ACO kur** | Depoyu klonlar, `build.sh` ile derler | — |
-| MM-GBSA | **AmberTools kur** | conda-forge'dan `qvgui-amber` ortamına `ambertools` | birkaç GB indirme |
-| MD | **acpype kur** | Aynı ortama `acpype` + `openbabel` | **GROMACS kurmaz** |
-| AlphaFold3 | **AF3 kur** | Depo + venv + `jax[cuda12]` + `alphafold3`, `run_af3.sh` yazar | **ağırlıkları kuramaz** |
-| AlphaFold3 | **Kurulumu denetle** | Var olan kurulumu baştan sona sınar | hiçbir şeyi değiştirmez |
+| **Vina-ACO** | Docking | Depoyu klonlar, `build.sh` ile derler | — |
+| **AmberTools** | MM-GBSA | conda-forge → `qvgui-amber` ortamı | birkaç GB indirme |
+| **acpype** | MD | Aynı ortama `acpype` + `openbabel` | — |
+| **GROMACS** | MD | Kaynaktan, CUDA ile, `~/tools/gromacs-<sürüm>` altına | 20–60 dk derleme |
+| **AlphaFold3** | AlphaFold3 | Depo + venv + `jax[cuda12]` + `alphafold3`, `run_af3.sh` | **ağırlıkları kuramaz** |
+| **Kurulumu denetle** | AlphaFold3 | Var olan kurulumu baştan sona sınar | hiçbir şeyi değiştirmez |
 
-İki sınır kasıtlı:
+Hepsi iş kuyruğuna düşer: arayüzü kapatsanız da sürer, logu kalır.
 
-- **GROMACS.** conda-forge'daki paket CPU derlemesi. Kullanıcının kendi CUDA
-  derlemesinin önüne geçerse MD iki kat değil, iki mertebe yavaşlar — ve bunu
-  hiçbir yerde söylemez. GROMACS'i kendiniz derleyin.
-- **AF3 ağırlıkları.** İndirilebilir bir bağlantısı yok: Google parametreleri
-  bir başvuru formuyla ve koddan ayrı bir kullanım şartıyla veriyor. Kurulum
-  işi o adıma kadar her şeyi yapar, sonra ne yapılacağını yazıp durur.
+Sık sorulan üç şeyin cevabı:
+
+- **"MMPBSA kur" yok**, çünkü `MMPBSA.py` AmberTools paketinin içinde geliyor.
+  **AmberTools kur** altı aracın (antechamber, parmchk2, tleap, sander,
+  ambpdb, MMPBSA.py) hepsini tek tek sınar.
+- **"Kuvvet alanı kur" yok**, çünkü ff19SB dahil bütün kuvvet alanları
+  GROMACS'in kendisiyle geliyor (bkz. aşağıdaki MD bölümü).
+- **GROMACS conda'dan kurulmuyor.** conda-forge'daki paket CPU derlemesi;
+  kendi CUDA derlemenizin önüne geçerse MD'yi iki kat değil, iki mertebe
+  yavaşlatır ve bunu hiçbir yerde söylemez. Bu yüzden kaynaktan, `GMX_GPU=CUDA`
+  ile derleniyor ve kurulan ikilide CUDA desteği gerçekten var mı diye
+  sınanıyor. Ev dizinine kurulduğu için `sudo` gerekmiyor. Derleme paralelliği
+  **boş belleğe göre** sınırlanır: bu makinede `nproc` 32 ama `make -j32` nvcc
+  ile belleği taşırıp "Killed" diye, sebebi görünmeden düşüyor.
+
+**AF3 ağırlıkları kurulamıyor.** İndirilebilir bir bağlantısı yok: Google
+parametreleri bir başvuru formuyla ve koddan ayrı bir kullanım şartıyla
+veriyor. Kurulum işi o adıma kadar her şeyi yapar, sonra ne yapılacağını yazıp
+durur.
 
 `AF3 kur` yolun her yerinde mutlak yol kullanır. Kurulumu başka bir makineye
 kopyalarsanız `run_af3.sh` içindeki `AF3=` satırını düzeltmek **yetmez**:

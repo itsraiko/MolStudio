@@ -133,6 +133,123 @@ def build_acpype_script(launcher: str) -> str:
     )
 
 
+# GROMACS'i conda'dan KURMUYORUZ: conda-forge paketi CPU derlemesi ve
+# kullanicinin CUDA derlemesinin onune gecerse bunu soylemeden iki mertebe
+# yavaslatir. Kaynaktan, CUDA ile, kullanicinin kendi dizinine kuruluyor --
+# boylece sudo da gerekmiyor.
+GROMACS_FALLBACK_VERSION = "2026.4"
+GROMACS_FTP = "https://ftp.gromacs.org/gromacs"
+
+
+def build_gromacs_script(*, prefix_base: Path, version: str = "",
+                         jobs: int = 0) -> str:
+    """
+    GROMACS'i kaynaktan, CUDA destegiyle derleyip kuran isin govdesi.
+
+    jobs=0 ise paralellik derleme sirasinda BELLEGE gore seciliyor. nproc
+    kadar nvcc baslatmak 14 GB'lik bir makinede OOM killer'i cagiriyor ve
+    derleme "Killed" diye, sebebi gorunmeden duruyor.
+    """
+    q = shlex.quote
+    base = q(str(prefix_base))
+    ver = q(version) if version else '""'
+    jq = int(jobs)
+    return f"""
+echo "### GROMACS kurulumu (kaynaktan, CUDA)"
+echo
+
+for t in cmake make git curl tar; do
+  command -v "$t" >/dev/null || {{ echo "HATA: $t yok"; exit 127; }}
+done
+cmake --version | head -1
+(c++ --version | head -1) 2>/dev/null
+
+# nvcc olmadan GMX_GPU=CUDA cmake asamasinda duser. Burada durmak, yarim
+# saatlik bir derlemenin sonunda durmaktan iyi.
+NVCC=$(command -v nvcc || echo /usr/local/cuda/bin/nvcc)
+[ -x "$NVCC" ] || {{
+  echo "HATA: nvcc yok. CUDA Toolkit kurulu degil."
+  echo "      CPU derlemesi istiyorsaniz bu tusu kullanmayin:"
+  echo "      GPU'suz bir GROMACS bu is akisinda ise yaramaz."
+  exit 1
+}}
+echo "nvcc: $NVCC ($("$NVCC" --version | tail -2 | head -1))"
+echo
+
+VER={ver}
+if [ -z "$VER" ]; then
+  # Yeni surum ciktiginda sabit bir surumde kalmamak icin dizin okunuyor.
+  VER=$(curl -fsSL --max-time 30 {q(GROMACS_FTP)}/ 2>/dev/null \
+        | grep -oE 'gromacs-20[0-9]{{2}}(\.[0-9]+)?\.tar\.gz' \
+        | sed 's/gromacs-//; s/\.tar\.gz//' | sort -uV | tail -1)
+fi
+[ -n "$VER" ] || VER={q(GROMACS_FALLBACK_VERSION)}
+echo "surum: $VER"
+
+PREFIX={base}/gromacs-$VER
+SRCDIR={base}/src/gromacs-$VER
+echo "hedef: $PREFIX"
+echo
+
+if [ -x "$PREFIX/bin/gmx" ]; then
+  echo "bu surum zaten kurulu: $PREFIX/bin/gmx"
+  "$PREFIX/bin/gmx" --version | grep -iE "GROMACS version|GPU support"
+  exit 0
+fi
+
+mkdir -p {base}/src
+cd {base}/src
+TAR=gromacs-$VER.tar.gz
+if [ ! -s "$TAR" ]; then
+  echo "indiriliyor: {GROMACS_FTP}/$TAR"
+  curl -fL --max-time 1800 -o "$TAR.part" {q(GROMACS_FTP)}/"$TAR" \
+    || {{ echo "indirilemedi"; rm -f "$TAR.part"; exit 1; }}
+  mv "$TAR.part" "$TAR"
+fi
+rm -rf "$SRCDIR"
+tar xf "$TAR" || {{ echo "arsiv acilamadi"; exit 1; }}
+
+# Paralellik: nvcc is basina ~1-2 GB tutuyor. Bos bellege gore sinirla.
+NJ={jq}
+if [ "$NJ" -le 0 ]; then
+  MEMG=$(awk '/MemAvailable/{{printf "%d", $2/1048576}}' /proc/meminfo)
+  NJ=$(nproc)
+  [ "$MEMG" -lt "$NJ" ] && NJ=$MEMG
+  [ "$NJ" -lt 1 ] && NJ=1
+  [ "$NJ" -gt 12 ] && NJ=12
+fi
+echo "paralel is: $NJ (cekirdek $(nproc), bos bellek $(awk '/MemAvailable/{{printf "%.1f", $2/1048576}}' /proc/meminfo) GB)"
+echo
+
+mkdir -p "$SRCDIR/build" && cd "$SRCDIR/build"
+# Conda ortami aktifken derlemek conda'nin derleyicisini ve kutuphanelerini
+# karistiriyor; Vina-ACO'da da ayni sorun vardi.
+env -u CONDA_PREFIX -u LD_LIBRARY_PATH cmake .. \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_INSTALL_PREFIX="$PREFIX" \
+  -DGMX_GPU=CUDA \
+  -DCUDA_TOOLKIT_ROOT_DIR="$(dirname "$(dirname "$NVCC")")" \
+  -DGMX_BUILD_OWN_FFTW=ON \
+  || {{ echo "cmake dustu (yukaridaki mesaja bakin)"; exit 1; }}
+
+env -u CONDA_PREFIX -u LD_LIBRARY_PATH make -j"$NJ" \
+  || {{ echo "derleme dustu. Bellek yetmediyse daha az paralel is deneyin."; exit 1; }}
+make install || {{ echo "kurulum dustu"; exit 1; }}
+
+[ -x "$PREFIX/bin/gmx" ] || {{ echo "gmx uretilmedi"; exit 1; }}
+
+# GPU destegi gercekten girmis mi? cmake CUDA'yi bulamayip sessizce CPU
+# derlemesi yapmis olabilir; o ikili bu is akisinda ise yaramaz.
+"$PREFIX/bin/gmx" --version | grep -iE "GROMACS version|GPU support|CUDA compiler"
+"$PREFIX/bin/gmx" --version | grep -qiE "GPU support: *CUDA" || {{
+  echo "HATA: kurulan ikilide CUDA destegi yok"; exit 1; }}
+
+echo
+echo "KURULDU: $PREFIX/bin/gmx"
+echo "MD sekmesinde 'Ortami denetle' bunu kendisi bulur."
+"""
+
+
 def build_af3_check_script(af3_dir: Path) -> str:
     """
     Var olan bir AF3 kurulumunu denetle.

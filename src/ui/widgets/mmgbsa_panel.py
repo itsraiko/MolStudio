@@ -106,6 +106,10 @@ class MMGBSAPanel(SetupJobMixin, QWidget):
         root.addWidget(gb2, 1)
 
         self.btn_install = QPushButton("AmberTools kur")
+        self.btn_install.setToolTip(
+            "MM-GBSA'nın tamamı bu pakette: antechamber, parmchk2, tleap, "
+            "sander ve MMPBSA.py. Ayrı bir MMPBSA kurulumu yok."
+        )
         self.btn_env = QPushButton("Ortamı denetle")
         self.btn_run = QPushButton("MM-GBSA başlat")
         self.btn_run.setObjectName("primary")

@@ -11,7 +11,8 @@ kendisi yapmaz, bir run.sh üretip ayrı bir oturumda başlatır (bkz. core/jobs
 from pathlib import Path
 import time
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QPoint, QSize, Qt, QTimer
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QHBoxLayout, QLabel, QMainWindow, QMessageBox, QProgressBar,
     QPushButton, QPlainTextEdit, QScrollArea, QSizePolicy, QSplitter,
@@ -32,11 +33,31 @@ from ui.widgets.viewer_3d import Viewer3D
 from ui import theme
 
 
+APP_NAME = "MolStudio"
+TAGLINE = "Integrated Molecular Modeling Suite"
+
+
+def _molecule_icon(color: str) -> QIcon:
+    pixmap = QPixmap(96, 96)
+    pixmap.fill(Qt.transparent)
+    with QPainter(pixmap) as painter:
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(QPen(QColor(color), 7))
+        painter.setBrush(QColor(color))
+        center = QPoint(46, 49)
+        for atom in (QPoint(16, 23), QPoint(80, 28), QPoint(39, 81)):
+            painter.drawLine(center, atom)
+            painter.drawEllipse(atom, 9, 9)
+        painter.drawEllipse(center, 13, 13)
+    return QIcon(pixmap)
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Vina-ACO GUI — docking · AlphaFold3 · MM-GBSA · MD")
-        self.resize(1680, 980)
+        self.setWindowTitle(f"{APP_NAME} — {TAGLINE}")
+        area = self.screen().availableGeometry()
+        self.resize(min(1680, area.width() - 40), min(980, area.height() - 72))
         # Her sekme kaydırılabilir olduğu için pencere bundan küçültülse de
         # hiçbir şey kırpılmıyor; bu yalnızca makul bir alt sınır.
         self.setMinimumSize(900, 560)
@@ -45,6 +66,23 @@ class MainWindow(QMainWindow):
         self.jobs = JobManager()
 
         self.tabs = QTabWidget()
+        self.tabs.tabBar().setObjectName("navigation")
+        brand = QWidget()
+        brand.setToolTip(TAGLINE)
+        row = QHBoxLayout(brand)
+        row.setContentsMargins(12, 0, 18, 0)
+        row.setSpacing(6)
+        self.brand_icon = QLabel()
+        self.wordmark = QLabel()
+        self.wordmark.setObjectName("brand")
+        row.addWidget(self.brand_icon)
+        row.addWidget(self.wordmark)
+        self.tabs.setCornerWidget(brand, Qt.TopLeftCorner)
+        self.theme_button = QPushButton()
+        self.theme_button.setObjectName("themeSwitch")
+        self.theme_button.clicked.connect(self._toggle_theme)
+        self.tabs.setCornerWidget(self.theme_button, Qt.TopRightCorner)
+        self._update_brand_and_theme()
         self.setCentralWidget(self.tabs)
 
         # ---- paneller ----
@@ -106,6 +144,33 @@ class MainWindow(QMainWindow):
             act.triggered.connect(lambda _=False, m=mode: self._set_theme(m))
             setattr(self, f"_act_theme_{mode}", act)
 
+        tools = self.menuBar().addMenu("Araçlar")
+        act_setup = tools.addAction("Kurulum ve ortam…")
+        act_setup.setShortcut("Ctrl+K")
+        act_setup.triggered.connect(self._open_setup)
+
+    def _open_setup(self):
+        """Butun kurulum dugmelerini tek pencerede gosterir."""
+        from ui.widgets.setup_dialog import SetupDialog
+
+        dlg = SetupDialog(self.config, self.jobs, self)
+        dlg.job_created.connect(self._on_job_created)
+        dlg.job_created.connect(
+            lambda _=None: self.tabs.setCurrentIndex(self._jobs_tab_index)
+        )
+        dlg.exec()
+
+    def _toggle_theme(self):
+        self._set_theme("dark" if self.config.theme == "light" else "light")
+
+    def _update_brand_and_theme(self):
+        colors = theme.THEMES.get(self.config.theme, theme.DARK)
+        icon = _molecule_icon(colors["accent"])
+        self.setWindowIcon(icon)
+        self.brand_icon.setPixmap(icon.pixmap(QSize(26, 26), self.devicePixelRatioF()))
+        self.wordmark.setText(f'<span style="color:{colors["accent"]}">Mol</span>Studio')
+        self.theme_button.setText("Koyu tema" if self.config.theme == "light" else "Açık tema")
+
     def _set_theme(self, mode: str):
         self.config.theme = mode
         self.config.save()
@@ -117,6 +182,7 @@ class MainWindow(QMainWindow):
             if act:
                 act.setChecked(m == mode)
         self.job_panel.set_theme(mode)
+        self._update_brand_and_theme()
 
     # ------------------------------------------------ docking sekmesi ----
     def _build_docking_tab(self) -> QWidget:
@@ -146,8 +212,10 @@ class MainWindow(QMainWindow):
         self._run_start_time: float | None = None
 
         control = QWidget()
+        control.setObjectName("commandBar")
+        control.setAttribute(Qt.WA_StyledBackground)
         cl = QHBoxLayout(control)
-        cl.setContentsMargins(0, 0, 0, 0)
+        cl.setContentsMargins(10, 5, 10, 5)
         cl.setSpacing(16)
         btns = QHBoxLayout()
         btns.setContentsMargins(0, 0, 0, 0)
@@ -213,16 +281,26 @@ class MainWindow(QMainWindow):
         self.log_view.setReadOnly(True)
         self.log_view.setMaximumBlockCount(3000)
         self.log_view.setObjectName("log")
-        self.log_view.setPlaceholderText("vina_aco çıktısı burada akar.")
-        self.log_view.setMinimumHeight(120)
+        self.log_view.setPlaceholderText("Çalışma günlüğü burada görünecek.")
+        self.log_view.setMinimumHeight(56)
         lv.addWidget(self.log_view, 1)
 
         self.viewer3d.setMinimumWidth(320)
         self.viewer2d.setMinimumWidth(240)
         left.setMinimumWidth(260)
         panels_split.addWidget(left)
-        panels_split.addWidget(self.viewer3d)
-        panels_split.addWidget(self.viewer2d)
+        for title, viewer in (("3D yapı", self.viewer3d), ("2D etkileşimler", self.viewer2d)):
+            container = QWidget()
+            layout = QVBoxLayout(container)
+            layout.setContentsMargins(0, 0, 0, 0)
+            heading = QLabel(title)
+            heading.setObjectName("viewerTitle")
+            layout.addWidget(heading)
+            viewport = _scrollable(viewer)
+            viewport.setMinimumWidth(viewer.minimumWidth())
+            viewport.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+            layout.addWidget(viewport, 1)
+            panels_split.addWidget(container)
         panels_split.setSizes([520, 760, 380])
         content_split.addWidget(panels_split)
         content_split.setStretchFactor(0, 0)
