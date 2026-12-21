@@ -29,6 +29,7 @@ from ui.widgets.mmgbsa_panel import MMGBSAPanel
 from ui.widgets.param_panel import ParamPanel
 from ui.widgets.result_panel import ResultPanel
 from ui.widgets.viewer_2d import Viewer2D
+from ui.widgets.env_banner import EnvBanner, start_env_check
 from ui.widgets.viewer_3d import Viewer3D
 from ui import theme
 
@@ -83,7 +84,18 @@ class MainWindow(QMainWindow):
         self.theme_button.clicked.connect(self._toggle_theme)
         self.tabs.setCornerWidget(self.theme_button, Qt.TopRightCorner)
         self._update_brand_and_theme()
-        self.setCentralWidget(self.tabs)
+
+        # Ortam bandi sekmelerin USTUNDE: eksik bir arac, kullanici o
+        # sekmeye girip isi baslatmadan once gorunsun.
+        self.env_banner = EnvBanner()
+        self.env_banner.open_setup.connect(self._open_setup)
+        central = QWidget()
+        cv = QVBoxLayout(central)
+        cv.setContentsMargins(0, 0, 0, 0)
+        cv.setSpacing(0)
+        cv.addWidget(self.env_banner)
+        cv.addWidget(self.tabs, 1)
+        self.setCentralWidget(central)
 
         # ---- paneller ----
         self.param_panel = ParamPanel(self.config)
@@ -121,8 +133,14 @@ class MainWindow(QMainWindow):
 
         self._build_menu()
         self.result_panel.set_receptor_path(self.config.receptor or "")
-        self.statusBar().showMessage("Hazır")
+        self.statusBar().showMessage("Ortam denetleniyor…")
         self._refresh_job_tab_title()
+
+        # Denetim ~3 saniye suruyor (her arac icin bir alt surec); pencere
+        # bunu beklemiyor. İş parçacığına referans tutuluyor, yoksa cop
+        # toplayici onu kosarken yok ediyor.
+        self._env_thread, self._env_worker = start_env_check(self, self.config)
+        self._env_worker.done.connect(self._on_env_checked)
         self._job_title_timer = QTimer(self)
         self._job_title_timer.setInterval(2000)
         self._job_title_timer.timeout.connect(self._refresh_job_tab_title)
@@ -148,6 +166,30 @@ class MainWindow(QMainWindow):
         act_setup = tools.addAction("Kurulum ve ortam…")
         act_setup.setShortcut("Ctrl+K")
         act_setup.triggered.connect(self._open_setup)
+        act_recheck = tools.addAction("Ortamı yeniden denetle")
+        act_recheck.triggered.connect(self._recheck_env)
+
+    def _on_env_checked(self, checks):
+        """Denetim bitti: bandi guncelle, durum cubuguna ozet yaz."""
+        from core.preflight import missing
+
+        self._env_checks = checks
+        miss = missing(checks)
+        self.env_banner.show_report(checks)
+        if miss:
+            self.statusBar().showMessage(
+                f"{len(miss)} araç eksik: " + ", ".join(c.name for c in miss)
+            )
+        else:
+            self.statusBar().showMessage(
+                f"Ortam tamam ({len(checks)} araç)", 8000
+            )
+
+    def _recheck_env(self):
+        """Kurulumdan sonra elle yeniden denetim."""
+        self.statusBar().showMessage("Ortam denetleniyor…")
+        self._env_thread, self._env_worker = start_env_check(self, self.config)
+        self._env_worker.done.connect(self._on_env_checked)
 
     def _open_setup(self):
         """Butun kurulum dugmelerini tek pencerede gosterir."""
@@ -159,6 +201,9 @@ class MainWindow(QMainWindow):
             lambda _=None: self.tabs.setCurrentIndex(self._jobs_tab_index)
         )
         dlg.exec()
+        # Kurulum isleri arka planda surerken bile yeniden tarama ucuz ve
+        # kullaniciya nerede kaldigini gosteriyor.
+        self._recheck_env()
 
     def _toggle_theme(self):
         self._set_theme("dark" if self.config.theme == "light" else "light")

@@ -180,8 +180,8 @@ VER={ver}
 if [ -z "$VER" ]; then
   # Yeni surum ciktiginda sabit bir surumde kalmamak icin dizin okunuyor.
   VER=$(curl -fsSL --max-time 30 {q(GROMACS_FTP)}/ 2>/dev/null \
-        | grep -oE 'gromacs-20[0-9]{{2}}(\.[0-9]+)?\.tar\.gz' \
-        | sed 's/gromacs-//; s/\.tar\.gz//' | sort -uV | tail -1)
+        | grep -oE 'gromacs-20[0-9]{{2}}([.][0-9]+)?[.]tar[.]gz' \
+        | sed 's/gromacs-//; s/[.]tar[.]gz//' | sort -uV | tail -1)
 fi
 [ -n "$VER" ] || VER={q(GROMACS_FALLBACK_VERSION)}
 echo "surum: $VER"

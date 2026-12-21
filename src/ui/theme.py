@@ -258,6 +258,24 @@ QPushButton#primary:disabled {{
     color: {c['text_dim']};
     border-color: {c['border']};
 }}
+/* ---- ortam bandi ---- */
+/* Pencerenin ustunde duran serit. QSS'te alt-nesne secici yok, o yuzden
+   icindeki QLabel ve QPushButton'lar ayri ayri hedefleniyor. */
+QWidget#banner_warn {{
+    background: {c['surface2']};
+    border-bottom: 2px solid {c['warn']};
+}}
+QWidget#banner_warn QLabel {{
+    color: {c['warn']};
+}}
+QWidget#banner_note {{
+    background: {c['surface2']};
+    border-bottom: 2px solid {c['accent']};
+}}
+QWidget#banner_note QLabel {{
+    color: {c['text']};
+}}
+
 QPushButton#danger:hover {{
     border-color: {c['err']};
     color: {c['err']};
@@ -368,9 +386,21 @@ QLabel#error {{ color: {c['err']}; }}
 """
 
 
+# QSS ile boyanamayan yerler (py3Dmol sahnesi gibi gomulu HTML) hangi
+# temada olduklarini buradan ogreniyor.
+_CURRENT_MODE = "dark"
+
+
+def current_mode() -> str:
+    return _CURRENT_MODE
+
+
 def apply_theme(app, mode: str = "dark") -> None:
     """Paleti ve stil sayfasını birlikte uygula."""
+    global _CURRENT_MODE
+
     c = THEMES.get(mode, DARK)
+    _CURRENT_MODE = mode if mode in THEMES else "dark"
     app.setStyle("Fusion")      # platform teması QSS'i kısmen yok sayıyor
     app.setPalette(_palette(c))
     app.setStyleSheet(stylesheet(mode))

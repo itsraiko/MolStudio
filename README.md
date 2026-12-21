@@ -21,14 +21,74 @@ AlphaFold3
 
 ## Kurulum
 
+Sıfır bir makinede tek komut:
+
 ```bash
-python3 -m pip install -r requirements.txt
-python3 src/main.py          # ya da ./run.sh
+git clone <depo> MolStudio && cd MolStudio
+./install.sh
 ```
 
-Arayüz, hiçbir harici araç kurulu olmasa da açılır. Her sekmede **"Ortamı
-denetle"** düğmesi neyin bulunduğunu ve neyin eksik olduğunu söyler; eksik bir
-araç yalnızca kendi sekmesini etkiler.
+`install.sh` sırayla şunları yapar, her adımı yapılmışsa atlar ve hepsini
+`install.log`'a yazar:
+
+1. **Sistem paketleri** — derleyici, CMake, Boost ve Qt'nin çalışma
+   kütüphaneleri. Eksik olanları listeleyip sudo ile kurmak için izin ister.
+   Taze bir Ubuntu'da bu adım atlanırsa PySide6 kurulur ama pencere açılmaz;
+   `libxcb-cursor0` gibi kütüphaneler wheel'in içinde gelmiyor.
+2. **Arayüz** — `.venv` sanal ortamı + `requirements.txt`. QtWebEngine da
+   kurulur, yani 3D görüntüleyici açık gelir.
+3. **conda ortamı** `qvgui-amber` — AmberTools (MMPBSA.py dahil), acpype,
+   Open Babel. conda yoksa önce Miniforge kurar.
+4. **Vina-ACO** — klonlar ve derler.
+5. **GROMACS** — kaynaktan, CUDA ile, `~/tools/gromacs-<sürüm>` altına.
+6. **AlphaFold3** — depo, venv, jax[cuda12], alphafold3, `run_af3.sh`.
+7. **Başlatıcı** — `~/.local/bin/molstudio` ve masaüstü girdisi.
+
+Sonunda ortamı denetler ve **size kalan işleri** tek tek yazar. Seçenekler:
+
+```bash
+./install.sh --yes            # hiç sormadan
+./install.sh --gui-only       # yalnızca arayüz
+./install.sh --skip-gromacs   # GROMACS derlemesini atla (20–60 dk)
+./install.sh --skip-af3       # AlphaFold3'ü atla (birkaç GB)
+./install.sh --no-sudo        # sudo çağırma, eksikleri yalnızca yaz
+./install.sh --check          # hiçbir şey kurma, durumu göster
+```
+
+Kuramadığı iki şey var, ikisi de betiğin sonunda açıkça yazılı:
+
+- **CUDA Toolkit** — sürücü ve çekirdek işi, dağıtıma göre değişiyor. Yoksa
+  GROMACS ve AF3 adımları atlanır (CUDA'sız ikililer bu iş akışında işe
+  yaramaz), kalanı kurulur.
+- **AF3 model ağırlıkları** — indirilebilir bağlantısı yok.
+
+### Çalıştırma
+
+```bash
+molstudio                  # install.sh bunu ~/.local/bin altına yazar
+./run.sh                   # ya da depodan
+.venv/bin/python src/main.py --check    # arayüzü açmadan ortam raporu
+```
+
+### Program açılırken her şeyi denetler
+
+Arayüz açılışta bütün dış araçları denetler. Denetim bir alt süreç
+çalıştırdığı için ~3 saniye sürüyor; bu yüzden ayrı bir iş parçacığında koşar,
+pencere beklemez. Bitince:
+
+- Her şey yerindeyse durum çubuğunda "Ortam tamam (6 araç)" yazar ve kaybolur.
+- Eksik varsa sekmelerin üstünde bir şerit belirir: hangi araç eksik ve
+  **bunun yüzünden hangi sekmelerin çalışmayacağı**. Şeritte doğrudan kurulum
+  penceresini açan bir düğme var.
+- GROMACS GPU'suz derlenmişse bu da şeritte yazar — koşu düşmez, sadece
+  mertebe kadar yavaşlar, ve bunu başka hiçbir yer söylemiyor.
+
+Şerit gizlenebilir ama "bir daha gösterme" yok: eksik araç duruyorsa sonraki
+açılışta yine çıkar. Elle yeniden denetlemek için `Araçlar → Ortamı yeniden
+denetle`.
+
+Arayüz, hiçbir harici araç kurulu olmasa da açılır; eksik bir araç yalnızca
+kendi sekmesini etkiler.
 
 ### Kurulum düğmeleri
 
