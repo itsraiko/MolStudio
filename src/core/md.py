@@ -33,17 +33,109 @@ MAKE_INDEX = SCRIPTS / "make_index.py"
 SET_RESNAME = SCRIPTS / "set_mol2_resname.py"
 PREP_RECEPTOR = SCRIPTS / "prep_receptor_amber.py"
 
-# pdb2gmx'in bu makinedeki GROMACS ile birlikte geldigi kuvvet alanlari.
-# ff19SB stok GROMACS'ta yok; varsayilan olarak amber99sb-ildn secili.
-FORCE_FIELDS = [
+# Kuvvet alani listesi artik sabit degil: kurulu GROMACS'in top/ dizini
+# okunuyor (asagida force_fields()). Bu liste yalnizca dizin okunamazsa
+# kullanilan yedek. GROMACS 2026 ff19SB'yi amber19sb.ff adiyla ve OPC /
+# OPC3 su modelleriyle birlikte getiriyor.
+FALLBACK_FORCE_FIELDS = [
+    "amber19sb",
+    "amber14sb",
     "amber99sb-ildn",
-    "amber14sb",          # yalnizca kullanici kendi ff dizinini eklediyse
     "amber99sb",
     "amber03",
     "charmm27",
 ]
 
-WATER_MODELS = ["tip3p", "spce", "tip4p"]
+FALLBACK_WATER_MODELS = ["tip3p", "spce", "tip4p"]
+
+# Varsayilan: ff19SB + OPC. ff19SB'nin torsiyonlari OPC cozucusu icinde
+# turetildi ve GROMACS'in kendi forcefield.doc'u ikisini birlikte
+# "recommended" diye isaretliyor; baska bir su modeliyle kullanmak
+# parametrizasyonun disina cikmak demek.
+DEFAULT_FORCE_FIELD = "amber19sb"
+DEFAULT_WATER = "opc"
+
+# Kuvvet alaninin OLCULDUGU su modeli. Panel bundan sapmada uyari veriyor.
+FF_NATIVE_WATER = {
+    "amber19sb": "opc",
+    "amber14sb": "tip3p",
+    "amber99sb-ildn": "tip3p",
+    "amber99sb": "tip3p",
+    "amber03": "tip3p",
+    "charmm27": "tip3p",
+}
+
+# 'gmx solvate -cs' icin onceden dengelenmis kutu. Secim su modelinin
+# SITE SAYISINA gore yapilmali: 4 bolgeli bir modeli 3 bolgeli spc216 ile
+# cozmek her molekulde bir atom eksik birakir ve grompp "atom name ...
+# does not match" diye duser. Sanal bolgenin (MW) baslangic konumu onemli
+# degil, mdrun her adimda yeniden hesapliyor; OW-HW mesafesindeki kucuk
+# fark ise ilk SETTLE uygulamasinda kapaniyor.
+SOLVENT_BOX = {
+    "tip3p": "spc216.gro",
+    "spc": "spc216.gro",
+    "spce": "spc216.gro",
+    "opc3": "spc216.gro",
+    "tip4p": "tip4p.gro",
+    "tip4pew": "tip4p.gro",
+    "opc": "tip4p.gro",
+    "tip5p": "tip5p.gro",
+}
+
+
+def gromacs_top_dir(gmx: str) -> Path | None:
+    """Kurulu GROMACS'in top/ dizini ('gmx --version' icindeki Data prefix)."""
+    import subprocess
+    try:
+        out = subprocess.run([gmx, "--version"], capture_output=True, text=True,
+                             timeout=30).stdout
+    except Exception:
+        return None
+    for line in out.splitlines():
+        if line.lower().startswith("data prefix:"):
+            top = Path(line.split(":", 1)[1].strip()) / "share" / "gromacs" / "top"
+            return top if top.is_dir() else None
+    return None
+
+
+def force_fields(gmx: str) -> list[str]:
+    """Kurulu GROMACS'in tanidigi kuvvet alanlari (dizin adlari, .ff'siz)."""
+    top = gromacs_top_dir(gmx)
+    if top is None:
+        return list(FALLBACK_FORCE_FIELDS)
+    found = sorted(d.name[:-3] for d in top.glob("*.ff") if d.is_dir())
+    if not found:
+        return list(FALLBACK_FORCE_FIELDS)
+    # Amber protein alanlarini one al, gerisini alfabetik birak.
+    pref = [f for f in FALLBACK_FORCE_FIELDS if f in found]
+    return pref + [f for f in found if f not in pref]
+
+
+def water_models(gmx: str, force_field: str) -> list[str]:
+    """
+    Secili kuvvet alaninin watermodels.dat'inda yazan su modelleri.
+
+    Liste kuvvet alanina gore degisiyor: amber19sb.ff opc/opc3/tip4pew
+    tasiyor, amber99sb-ildn.ff tasimiyor. Sabit bir liste gostermek
+    pdb2gmx'i "Water model ... not found" ile dusuren bir secim sunar.
+    """
+    top = gromacs_top_dir(gmx)
+    if top is not None:
+        dat = top / f"{force_field}.ff" / "watermodels.dat"
+        if dat.is_file():
+            out = []
+            for line in dat.read_text().splitlines():
+                line = line.strip()
+                if line and not line.startswith(";"):
+                    out.append(line.split()[0])
+            if out:
+                return out
+    return list(FALLBACK_WATER_MODELS)
+
+
+# Geriye donuk adlar (eski cagrilar kirilmasin diye).
+FORCE_FIELDS = FALLBACK_FORCE_FIELDS
+WATER_MODELS = FALLBACK_WATER_MODELS
 
 
 def render_mdp(
@@ -97,8 +189,8 @@ def build_script(
     obabel: str = "obabel",
     ligand_charge: int | None = None,
     resname: str = "LIG",
-    force_field: str = "amber99sb-ildn",
-    water: str = "tip3p",
+    force_field: str = DEFAULT_FORCE_FIELD,
+    water: str = DEFAULT_WATER,
     box_dist: float = 1.0,
     box_type: str = "dodecahedron",
     salt_conc: float = 0.15,
@@ -244,7 +336,14 @@ def build_script(
     add('cp -f topol.merged.top topol.top')
     add(f'{gmx_q} editconf -f complex.gro -o boxed.gro -c -d {box_dist} -bt {q(box_type)} '
         '>> setup.log 2>&1')
-    water_box = {"tip3p": "spc216.gro", "spce": "spc216.gro", "tip4p": "tip4p.gro"}.get(water, "spc216.gro")
+    # Bilinmeyen bir su modeli icin spc216'ya dusmek 4 bolgeli bir modelde
+    # sessizce yanlis sistem kurar; o yuzden duruyoruz.
+    if water not in SOLVENT_BOX:
+        raise ValueError(
+            f"'{water}' icin onceden dengelenmis kutu bilinmiyor. "
+            f"Bilinenler: {', '.join(sorted(SOLVENT_BOX))}"
+        )
+    water_box = SOLVENT_BOX[water]
     add(f'{gmx_q} solvate -cp boxed.gro -cs {water_box} -o solv.gro -p topol.top >> setup.log 2>&1')
     add(f'{gmx_q} grompp -f ions.mdp -c solv.gro -p topol.top -o ions.tpr -maxwarn 1 '
         '>> setup.log 2>&1')

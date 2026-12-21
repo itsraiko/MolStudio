@@ -25,10 +25,14 @@ from PySide6.QtWidgets import (
 from core import af3
 from core.config import Config
 from core.jobs import JobManager
+from core.setup_jobs import (
+    AF3_WEIGHTS_FORM, build_af3_check_script, build_af3_install_script,
+)
+from ui.widgets.setup_mixin import SetupJobMixin
 from core.tools import find_af3
 
 
-class AF3Panel(QWidget):
+class AF3Panel(SetupJobMixin, QWidget):
     job_created = Signal(str)
     receptor_ready = Signal(str)      # docking sekmesine PDB yolu gönder
 
@@ -137,11 +141,15 @@ class AF3Panel(QWidget):
         self.lbl_estimate.setObjectName("hint")
         f2.addRow("", self.lbl_estimate)
 
+        self.btn_install = QPushButton("AF3 kur")
+        self.btn_verify = QPushButton("Kurulumu denetle")
         self.btn_env = QPushButton("Ortamı denetle")
         self.btn_run = QPushButton("AlphaFold3 başlat")
         self.btn_run.setObjectName("primary")
         bar = QHBoxLayout(); bar.setContentsMargins(0, 0, 0, 0)
-        bar.addWidget(self.btn_env); bar.addStretch(); bar.addWidget(self.btn_run)
+        bar.addWidget(self.btn_install); bar.addWidget(self.btn_verify)
+        bar.addWidget(self.btn_env)
+        bar.addStretch(); bar.addWidget(self.btn_run)
         f2.addRow("", bar)
         root.addWidget(gb_run)
 
@@ -175,6 +183,8 @@ class AF3Panel(QWidget):
         self.sp_seeds.valueChanged.connect(self._sync_estimate)
         self.btn_env.clicked.connect(self._check_env)
         self.btn_run.clicked.connect(self._start)
+        self.btn_install.clicked.connect(self._install_af3)
+        self.btn_verify.clicked.connect(self._verify_af3)
         self.btn_load.clicked.connect(self._load_results)
         self.table.itemSelectionChanged.connect(
             lambda: self.btn_use.setEnabled(bool(self.table.selectedItems()))
@@ -243,6 +253,73 @@ class AF3Panel(QWidget):
         p, _ = QFileDialog.getOpenFileName(self, "a3m", "", "MSA (*.a3m *.fasta)")
         if p:
             self.ed_msa.setText(p)
+
+    # ------------------------------------------------- kurulum / denetim ----
+
+    def _af3_dir(self) -> Path:
+        return Path(self.ed_af3.text().strip() or
+                    (Path.home() / "alphafold3")).expanduser()
+
+    def _verify_af3(self):
+        """Var olan kurulumu denetleyen bir iş kur."""
+        d = self._af3_dir()
+        if not d.is_dir():
+            QMessageBox.warning(
+                self, "AlphaFold3",
+                f"Dizin yok:\n{d}\n\nÖnce 'AF3 dizini' alanını doldurun "
+                "ya da 'AF3 kur' ile kurun."
+            )
+            return
+        self._launch_setup_job(
+            kind="setup", label=f"AF3 denetim ({d.name})",
+            script=build_af3_check_script(d),
+            question=(
+                f"{d} denetlenecek.\n\n"
+                "Bakılacaklar: run_af3.sh içindeki sabit yol, venv, "
+                "'import alphafold3', jax'in gördüğü cihazlar, model "
+                "ağırlıkları ve veri tabanı dizini.\n\n"
+                "Hiçbir şey değiştirilmez. Devam edilsin mi?"
+            ),
+            title="AF3 kurulum denetimi",
+        )
+
+    def _install_af3(self):
+        """
+        AF3'ün kod tarafını kuran iş.
+
+        Ağırlıklar bu işin dışında: Google parametreleri bir başvuru
+        formuyla ve ayrı bir kullanım şartıyla veriyor, indirilebilir bir
+        bağlantısı yok. Bunu baştan söylüyoruz; yoksa iş 'bitti' deyip
+        kullanıcı ilk koşuda model bulunamadı hatasına çarpar.
+        """
+        d = self._af3_dir()
+        q = (
+            f"AlphaFold3 kodu şuraya kurulacak:\n{d}\n\n"
+            "Yapılacaklar: depo klonlanır, python 3.11+ ile venv kurulur, "
+            "jax[cuda12] ve alphafold3 derlenir, run_af3.sh yazılır.\n"
+            "İndirme birkaç GB, derleme uzun sürebilir.\n\n"
+            "YAPILMAYACAK — model ağırlıkları. AF3 parametreleri "
+            "indirilemiyor; Google bir başvuru formuyla, ayrı bir kullanım "
+            "şartıyla veriyor:\n"
+            f"{AF3_WEIGHTS_FORM}\n"
+            "Gelen af3.bin.zst dosyasını models/ içine elle koymanız "
+            "gerekecek.\n\n"
+            "Devam edilsin mi?"
+        )
+        if d.exists() and any(d.iterdir()):
+            q = (f"UYARI: {d} boş değil; mevcut kurulum güncellenecek.\n\n") + q
+        if self._launch_setup_job(
+            kind="setup", label="AF3 kurulumu (kod)",
+            script=build_af3_install_script(d),
+            question=q, title="AlphaFold3 kurulumu",
+        ):
+            self.ed_af3.setText(str(d))
+            QMessageBox.information(
+                self, "AlphaFold3",
+                "Kurulum İşler sekmesinde başladı.\n\n"
+                "Bitince 'Kurulumu denetle' ile ağırlıkların yerinde olup "
+                "olmadığına bakabilirsiniz."
+            )
 
     def _check_env(self):
         info = find_af3(self.ed_af3.text().strip())

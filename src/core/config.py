@@ -32,8 +32,8 @@ class Config:
     obabel_bin: str = ""
 
     # ---- MD varsayılanları ----
-    md_force_field: str = "amber99sb-ildn"
-    md_water: str = "tip3p"
+    md_force_field: str = "amber19sb"
+    md_water: str = "opc"
     md_ns: float = 20.0
     md_temp: float = 300.0
     md_ntomp: int = 8

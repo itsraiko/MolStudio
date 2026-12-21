@@ -25,10 +25,12 @@ from PySide6.QtWidgets import (
 from core import mmgbsa
 from core.config import Config
 from core.jobs import JobManager
+from core.setup_jobs import ENV_NAME, build_amber_script
+from ui.widgets.setup_mixin import SetupJobMixin
 from core.tools import find_amber_env, find_obabel, list_conda_envs
 
 
-class MMGBSAPanel(QWidget):
+class MMGBSAPanel(SetupJobMixin, QWidget):
     job_created = Signal(str)
 
     def __init__(self, config: Config, manager: JobManager):
@@ -103,10 +105,13 @@ class MMGBSAPanel(QWidget):
         v.addWidget(self.list)
         root.addWidget(gb2, 1)
 
+        self.btn_install = QPushButton("AmberTools kur")
+        self.btn_env = QPushButton("Ortamı denetle")
         self.btn_run = QPushButton("MM-GBSA başlat")
         self.btn_run.setObjectName("primary")
         run_bar = QHBoxLayout(); run_bar.setContentsMargins(0, 0, 0, 0)
         self.lbl_count = QLabel("0 poz")
+        run_bar.addWidget(self.btn_install); run_bar.addWidget(self.btn_env)
         run_bar.addWidget(self.lbl_count); run_bar.addStretch(); run_bar.addWidget(self.btn_run)
         root.addLayout(run_bar)
 
@@ -136,6 +141,8 @@ class MMGBSAPanel(QWidget):
         self.btn_add_dir.clicked.connect(self._add_dir)
         self.btn_clear.clicked.connect(self._clear)
         self.btn_run.clicked.connect(self._start)
+        self.btn_install.clicked.connect(self._install_amber)
+        self.btn_env.clicked.connect(self._check_env)
 
     # ---- poz listesi ----
     def _refresh_list(self):
@@ -177,6 +184,49 @@ class MMGBSAPanel(QWidget):
             self.ed_rec.setText(p)
 
     # ---- iş ----
+    # ------------------------------------------------- kurulum / denetim ----
+
+    def _install_amber(self):
+        launcher = self._conda_or_warn()
+        if not launcher:
+            return
+        amber = find_amber_env(self.config.amber_env)
+        q = (
+            f"AmberTools conda-forge'dan '{ENV_NAME}' ortamına kurulacak.\n"
+            f"Kurulumu yapan: {launcher}\n"
+            "İndirme birkaç GB, kurulum dakikalar sürebilir.\n\n"
+        )
+        if amber.ok:
+            q += (f"Zaten çalışan bir kurulum var:\n{amber.path}\n"
+                  "Yine de kurulsun mu?")
+        else:
+            q += "Devam edilsin mi?"
+        if self._launch_setup_job(
+            kind="setup", label="AmberTools kurulumu",
+            script=build_amber_script(launcher),
+            question=q, title="AmberTools kurulumu",
+        ):
+            # Kurulum bitince araclar yeni ortamda; config'i simdiden
+            # isaretlemiyoruz, is basarisiz olabilir. Kullanici is bitince
+            # "Ortami denetle"ye basinca find_amber_env zaten bulacak.
+            QMessageBox.information(
+                self, "AmberTools",
+                "Kurulum İşler sekmesinde başladı.\n\n"
+                "Bitince bu sekmede 'Ortamı denetle'ye basın."
+            )
+
+    def _check_env(self):
+        amber = find_amber_env(self.config.amber_env)
+        ob = find_obabel()
+        lines = []
+        for tool in (amber, ob):
+            lines.append(f"{'✓' if tool.ok else '✗'} {tool.name}: "
+                         f"{tool.path or tool.note}")
+        if amber.ok:
+            self.config.amber_env = amber.path
+            self.config.save()
+        QMessageBox.information(self, "Ortam", "\n".join(lines))
+
     def _start(self):
         rec = Path(self.ed_rec.text().strip() or ".").expanduser()
         if not rec.is_file():

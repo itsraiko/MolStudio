@@ -23,10 +23,12 @@ from PySide6.QtWidgets import (
 from core import md
 from core.config import Config
 from core.jobs import JobManager
+from core.setup_jobs import ENV_NAME, build_acpype_script
+from ui.widgets.setup_mixin import SetupJobMixin
 from core.tools import find_acpype, find_gmx, find_obabel
 
 
-class MDPanel(QWidget):
+class MDPanel(SetupJobMixin, QWidget):
     job_created = Signal(str)
 
     def __init__(self, config: Config, manager: JobManager):
@@ -81,26 +83,29 @@ class MDPanel(QWidget):
         gb2 = QGroupBox("Kuvvet alanı ve kutu")
         f2 = QFormLayout(gb2)
 
+        # Listeler kurulu GROMACS'in top/ dizininden okunuyor. Sabit bir
+        # liste, bu makinede olmayan bir kuvvet alanini ya da o kuvvet
+        # alaninin tanimadigi bir su modelini sectirir; ikisi de pdb2gmx'i
+        # dusurur.
         self.cmb_ff = QComboBox()
-        self.cmb_ff.addItems(md.FORCE_FIELDS)
-        i = self.cmb_ff.findText(self.config.md_force_field)
-        self.cmb_ff.setCurrentIndex(i if i >= 0 else 0)
-        f2.addRow("Protein FF:", self.cmb_ff)
-
         self.cmb_water = QComboBox()
-        self.cmb_water.addItems(md.WATER_MODELS)
-        j = self.cmb_water.findText(self.config.md_water)
-        self.cmb_water.setCurrentIndex(j if j >= 0 else 0)
+        f2.addRow("Protein FF:", self.cmb_ff)
         f2.addRow("Su modeli:", self.cmb_water)
 
-        self.lbl_ff_note = QLabel(
-            "Ligand her durumda GAFF2 / AM1-BCC ile parametrize edilir (acpype). "
-            "Protein kuvvet alanı GROMACS'in kendi listesinden gelir; ff19SB stok "
-            "kurulumda yoktur."
-        )
+        self.lbl_ff_note = QLabel()
         self.lbl_ff_note.setWordWrap(True)
         self.lbl_ff_note.setObjectName("hint")
         f2.addRow("", self.lbl_ff_note)
+
+        self.lbl_ff_warn = QLabel()
+        self.lbl_ff_warn.setWordWrap(True)
+        self.lbl_ff_warn.setObjectName("warn")
+        self.lbl_ff_warn.setVisible(False)
+        f2.addRow("", self.lbl_ff_warn)
+
+        self.cmb_ff.currentTextChanged.connect(self._sync_water_models)
+        self.cmb_water.currentTextChanged.connect(self._sync_ff_warning)
+        self._reload_force_fields()
 
         self.cmb_box = QComboBox()
         self.cmb_box.addItems(["dodecahedron", "cubic", "octahedron"])
@@ -157,11 +162,13 @@ class MDPanel(QWidget):
         self.lbl_resume.setObjectName("hint")
         f3.addRow("", self.lbl_resume)
 
+        self.btn_install = QPushButton("acpype kur")
         self.btn_env = QPushButton("Ortamı denetle")
         self.btn_run = QPushButton("MD başlat")
         self.btn_run.setObjectName("primary")
         bar = QHBoxLayout(); bar.setContentsMargins(0, 0, 0, 0)
-        bar.addWidget(self.btn_env); bar.addStretch(); bar.addWidget(self.btn_run)
+        bar.addWidget(self.btn_install); bar.addWidget(self.btn_env)
+        bar.addStretch(); bar.addWidget(self.btn_run)
         f3.addRow("", bar)
         root.addWidget(gb3)
         root.addStretch()
@@ -172,6 +179,7 @@ class MDPanel(QWidget):
         self.sp_charge.setEnabled(False)
         self.btn_env.clicked.connect(self._check_env)
         self.btn_run.clicked.connect(self._start)
+        self.btn_install.clicked.connect(self._install_acpype)
 
     def _pick_rec(self):
         p, _ = QFileDialog.getOpenFileName(self, "Reseptör PDB", "", "PDB (*.pdb *.ent)")
@@ -187,6 +195,102 @@ class MDPanel(QWidget):
 
     def set_ligand(self, path: str):
         self.ed_lig.setText(path)
+
+    # ---- kuvvet alani / su modeli ----
+
+    def _reload_force_fields(self):
+        """Kurulu GROMACS'i okuyup iki listeyi de doldurur."""
+        gmx = find_gmx(self.config.gmx_bin)
+        self._gmx_path = gmx.path if gmx.ok else ""
+        ffs = md.force_fields(self._gmx_path) if self._gmx_path else list(md.FALLBACK_FORCE_FIELDS)
+
+        want = self.config.md_force_field or md.DEFAULT_FORCE_FIELD
+        self.cmb_ff.blockSignals(True)
+        self.cmb_ff.clear()
+        self.cmb_ff.addItems(ffs)
+        i = self.cmb_ff.findText(want)
+        if i < 0:
+            i = self.cmb_ff.findText(md.DEFAULT_FORCE_FIELD)
+        self.cmb_ff.setCurrentIndex(max(0, i))
+        self.cmb_ff.blockSignals(False)
+
+        self._sync_water_models(self.cmb_ff.currentText(),
+                                prefer=self.config.md_water or md.DEFAULT_WATER)
+
+    def _sync_water_models(self, ff: str, prefer: str = ""):
+        if not ff:
+            return
+        models = (md.water_models(self._gmx_path, ff) if self._gmx_path
+                  else list(md.FALLBACK_WATER_MODELS))
+        # Onceden dengelenmis kutusu olmayan bir modeli listeleme: secilirse
+        # cozucu adimi ya duser ya da yanlis site sayisiyla kurar.
+        models = [m for m in models if m in md.SOLVENT_BOX]
+        native = md.FF_NATIVE_WATER.get(ff, "")
+        target = prefer or self.cmb_water.currentText() or native
+
+        self.cmb_water.blockSignals(True)
+        self.cmb_water.clear()
+        self.cmb_water.addItems(models)
+        k = self.cmb_water.findText(target)
+        if k < 0:
+            k = self.cmb_water.findText(native)
+        self.cmb_water.setCurrentIndex(max(0, k))
+        self.cmb_water.blockSignals(False)
+
+        self.lbl_ff_note.setText(
+            "Ligand her durumda GAFF2 / AM1-BCC ile parametrize edilir (acpype). "
+            f"Protein kuvvet alanları ve su modelleri kurulu GROMACS'ten okunuyor"
+            + (f" ({self._gmx_path})." if self._gmx_path else
+               "; gmx bulunamadı, yedek liste gösteriliyor.")
+        )
+        self._sync_ff_warning(self.cmb_water.currentText())
+
+    def _sync_ff_warning(self, water: str):
+        ff = self.cmb_ff.currentText()
+        native = md.FF_NATIVE_WATER.get(ff, "")
+        if native and water and water != native:
+            self.lbl_ff_warn.setText(
+                f"Uyarı: {ff} kuvvet alanı {native} suyu içinde türetildi; "
+                f"{water} ile koşmak parametrizasyonun dışına çıkmaktır. "
+                "Kasıtlı bir karşılaştırma yapmıyorsan geri al."
+            )
+            self.lbl_ff_warn.setVisible(True)
+        else:
+            self.lbl_ff_warn.setVisible(False)
+
+    def _install_acpype(self):
+        launcher = self._conda_or_warn()
+        if not launcher:
+            return
+        acp = find_acpype(self.config.acpype_env)
+        gmx = find_gmx(self.config.gmx_bin)
+        q = (
+            f"acpype + openbabel conda-forge'dan '{ENV_NAME}' ortamına "
+            "kurulacak (AmberTools'u bağımlılık olarak getirir).\n"
+            f"Kurulumu yapan: {launcher}\n"
+            "İndirme birkaç GB.\n\n"
+        )
+        if acp.ok:
+            q += f"Zaten çalışan bir acpype var:\n{acp.path}\nYine de kurulsun mu?"
+        else:
+            q += "Devam edilsin mi?"
+        if not gmx.ok:
+            # GROMACS'i buradan kurmuyoruz ve bunu sessizce gecmiyoruz:
+            # conda-forge gromacs'i CPU derlemesi, kullanicinin kendi CUDA
+            # derlemesinin yerine gecerse MD 100 kat yavaslar.
+            q += ("\n\nNot: GROMACS da bulunamadı. Bu tuş GROMACS kurmaz: "
+                  "conda'daki paket CPU derlemesi ve GPU'nuzu kullanmaz. "
+                  "GROMACS'i CUDA ile kendiniz derleyin.")
+        if self._launch_setup_job(
+            kind="setup", label="acpype kurulumu",
+            script=build_acpype_script(launcher),
+            question=q, title="acpype kurulumu",
+        ):
+            QMessageBox.information(
+                self, "acpype",
+                "Kurulum İşler sekmesinde başladı.\n\n"
+                "Bitince bu sekmede 'Ortamı denetle'ye basın."
+            )
 
     def _check_env(self):
         gmx = find_gmx(self.config.gmx_bin)

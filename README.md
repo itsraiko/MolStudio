@@ -28,6 +28,34 @@ Arayüz, hiçbir harici araç kurulu olmasa da açılır. Her sekmede **"Ortamı
 denetle"** düğmesi neyin bulunduğunu ve neyin eksik olduğunu söyler; eksik bir
 araç yalnızca kendi sekmesini etkiler.
 
+### Kurulum düğmeleri
+
+Her sekmede kendi aracını kuran bir düğme var. Hepsi iş kuyruğuna düşer, yani
+arayüzü kapatsanız da sürer ve logu kalır.
+
+| Sekme | Düğme | Ne yapar | Sınırı |
+|---|---|---|---|
+| Docking | **Vina-ACO kur** | Depoyu klonlar, `build.sh` ile derler | — |
+| MM-GBSA | **AmberTools kur** | conda-forge'dan `qvgui-amber` ortamına `ambertools` | birkaç GB indirme |
+| MD | **acpype kur** | Aynı ortama `acpype` + `openbabel` | **GROMACS kurmaz** |
+| AlphaFold3 | **AF3 kur** | Depo + venv + `jax[cuda12]` + `alphafold3`, `run_af3.sh` yazar | **ağırlıkları kuramaz** |
+| AlphaFold3 | **Kurulumu denetle** | Var olan kurulumu baştan sona sınar | hiçbir şeyi değiştirmez |
+
+İki sınır kasıtlı:
+
+- **GROMACS.** conda-forge'daki paket CPU derlemesi. Kullanıcının kendi CUDA
+  derlemesinin önüne geçerse MD iki kat değil, iki mertebe yavaşlar — ve bunu
+  hiçbir yerde söylemez. GROMACS'i kendiniz derleyin.
+- **AF3 ağırlıkları.** İndirilebilir bir bağlantısı yok: Google parametreleri
+  bir başvuru formuyla ve koddan ayrı bir kullanım şartıyla veriyor. Kurulum
+  işi o adıma kadar her şeyi yapar, sonra ne yapılacağını yazıp durur.
+
+`AF3 kur` yolun her yerinde mutlak yol kullanır. Kurulumu başka bir makineye
+kopyalarsanız `run_af3.sh` içindeki `AF3=` satırını düzeltmek **yetmez**:
+editable kurulum yüzlerce mutlak yolu `.pth`/`.py` dosyalarına gömüyor,
+`venv/bin/pip install -e .` yeniden çalıştırılmalı. **Kurulumu denetle** bunu
+da sınar.
+
 ### Docking motoru (Vina-ACO)
 
 Hazır ikili dağıtılmıyor, derlemek gerekiyor (C++14, CMake ≥ 3.16, Boost):
@@ -149,6 +177,32 @@ bakın, değere değil.
 ### MD
 
 GROMACS (`gmx`) ve `acpype` gerekiyor; `.pdbqt` pozlar için `obabel`.
+
+**Kuvvet alanı ve su modeli.** İkisi de sabit liste değil: kurulu GROMACS'in
+`share/gromacs/top/` dizini okunur, kuvvet alanları `*.ff` dizinlerinden, su
+modelleri o kuvvet alanının kendi `watermodels.dat`'ından gelir. Sabit bir
+liste, bu makinede olmayan bir kuvvet alanını ya da o kuvvet alanının
+tanımadığı bir su modelini seçtirir; ikisi de `pdb2gmx`i düşürür.
+
+Varsayılan **ff19SB + OPC** (`amber19sb.ff`). GROMACS 2026 ikisini de getiriyor
+— ayrıca kurulum gerekmez, bu yüzden bu sekmede "kuvvet alanı kur" düğmesi de
+yok. ff19SB torsiyonları OPC çözücüsü içinde türetildi ve GROMACS'in kendi
+`forcefield.doc`'u ikisini birlikte "recommended" diye işaretliyor; başka bir su
+modeli seçerseniz panel uyarı verir ama engellemez.
+
+OPC dört bölgeli bir model: her suda sanal bir bölge (MW) var. Pratikte iki
+sonucu oluyor:
+
+- Çözücü kutusu site sayısına göre seçilir (`SOLVENT_BOX`): OPC/TIP4P-Ew →
+  `tip4p.gro`, OPC3/TIP3P/SPC/E → `spc216.gro`. Dört bölgeli bir modeli
+  `spc216` ile çözmek her molekülde bir atom eksik bırakır ve grompp
+  "atom name … does not match" ile düşer. Kutusu bilinmeyen bir su modeli
+  listelenmez.
+- Atom sayısı ~%30 artar, hız buna göre düşer. Ölçülen: hCA IX + ligand,
+  38 131 atom, RTX 5060 Laptop üzerinde **174 ns/gün**.
+
+İyon dosyasını `pdb2gmx` su modeline göre kendisi seçiyor
+(`amber19sb.ff/ions_opc.itp`); elle bir şey yapmak gerekmiyor.
 
 Akış: ligand pozu → acpype (GAFF2/AM1-BCC) → `pdb2gmx` → topoloji birleştirme →
 kutu/çözücü/iyon → EM → NVT → NPT → üretim → analiz (RMSD, RMSF, Rg, ligand
