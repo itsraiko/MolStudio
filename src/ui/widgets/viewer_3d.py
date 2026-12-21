@@ -3,6 +3,7 @@ from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QPushButton, QFileDialog, QMessageBox, QLabel
 )
 from PySide6.QtCore import QUrl, Qt
+import json
 from pathlib import Path
 
 # QtWebEngine PySide6'nin ayri bir parcasi (PySide6-Addons); yalnizca
@@ -35,6 +36,90 @@ def _default_js_url() -> str:
         return QUrl.fromLocalFile(str(local_js)).toString()
     return "https://cdn.jsdelivr.net/npm/3dmol@2.5.3/build/3Dmol-min.js"
 
+
+def _static_dir() -> Path:
+    return Path(__file__).resolve().parent.parent / "static"
+
+
+def _read(path: str) -> str:
+    if not path:
+        return ""
+    try:
+        with open(path, "r") as fh:
+            return fh.read()
+    except Exception:
+        return ""
+
+
+# Tek sayfa. Tuval pencereyle birlikte boyutlaniyor ve piksel orani 1'e
+# sabitleniyor: 3Dmol varsayilan olarak devicePixelRatio kullanip
+# 900x700'luk bir paneli 1800x1400 cizdiriyordu, yani dort kat fazla
+# piksel. Entegre GPU'da donme hissedilir olcude takiliyordu.
+_PAGE = """<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+  html,body{margin:0;padding:0;height:100%;background:__BG__;overflow:hidden}
+  #vp{position:absolute;inset:0}
+  #msg{position:absolute;inset:0;display:none;align-items:center;
+       justify-content:center;color:#9aa3b2;font:14px sans-serif;text-align:center}
+</style>
+<script src="__JS__"></script>
+</head><body>
+<div id="vp"></div><div id="msg"></div>
+<script>
+var viewer = null, bg = "__BG__";
+
+function ready(){ return typeof $3Dmol !== "undefined"; }
+
+function ensure(){
+  if (viewer || !ready()) return viewer;
+  // upscale:false -- 3Dmol varsayilan olarak tuvali en az 2x piksel
+  // oraniyla ciziyor (setSize icinde: _upscale && dpr<2 => dpr=2).
+  // 1.25 oranli bir ekranda bu, gereginden 2.5 kat fazla fragment isi
+  // demek; entegre GPU'da donme hissediliyordu. Kenar yumusatma
+  // (antialias) acik kaliyor, yalnizca super ornekleme kapaniyor.
+  viewer = $3Dmol.createViewer(document.getElementById("vp"),
+                               {backgroundColor: bg, antialias: true, upscale: false});
+  window.addEventListener("resize", function(){
+    try { viewer.resize(); viewer.render(); } catch(e) {}
+  });
+  return viewer;
+}
+
+function msSetBackground(c){
+  bg = c; document.body.style.background = c;
+  if (ensure()) { viewer.setBackgroundColor(c); viewer.render(); }
+}
+
+function msMessage(text){
+  var m = document.getElementById("msg");
+  m.textContent = text; m.style.display = "flex";
+  document.getElementById("vp").style.display = "none";
+}
+
+function msClear(){
+  document.getElementById("msg").style.display = "none";
+  document.getElementById("vp").style.display = "block";
+  if (ensure()) { viewer.removeAllModels(); viewer.render(); }
+}
+
+function msShow(rec, lig){
+  if (!ensure()) { setTimeout(function(){ msShow(rec, lig); }, 120); return; }
+  document.getElementById("msg").style.display = "none";
+  document.getElementById("vp").style.display = "block";
+  viewer.removeAllModels();
+  var i = 0;
+  if (rec) { viewer.addModel(rec, "pdbqt");
+             viewer.setStyle({model: i}, {cartoon: {color: "lightgrey"}}); i++; }
+  if (lig) { viewer.addModel(lig, "pdbqt");
+             viewer.setStyle({model: i}, {stick: {colorscheme: "greenCarbon"}}); }
+  viewer.zoomTo();
+  viewer.resize();
+  viewer.render();
+}
+</script></body></html>
+"""
+
 class Viewer3D(QWidget):
     def __init__(self):
         super().__init__()
@@ -45,14 +130,14 @@ class Viewer3D(QWidget):
         layout.addWidget(self.btn_save)
 
         self.web = None
-        if QWebEngineView is None or py3Dmol is None:
+        if QWebEngineView is None:
             self.btn_save.setEnabled(False)
             msg = QLabel(
                 t("3D görüntüleyici kapalı.") + "\n\n"
-                + t("QtWebEngine ya da py3Dmol bulunamadı:") + "\n"
+                + t("QtWebEngine bulunamadı:") + "\n"
                 + f"{WEBENGINE_ERROR}\n\n"
                 + t("Kurmak için:") + "\n"
-                "    pip install PySide6-Addons py3Dmol\n\n"
+                "    pip install PySide6-Addons\n\n"
                 + t("Docking, AlphaFold3, MM-GBSA ve MD bundan etkilenmez.")
             )
             msg.setWordWrap(True)
@@ -67,8 +152,11 @@ class Viewer3D(QWidget):
         settings.setAttribute(QWebEngineSettings.LocalContentCanAccessRemoteUrls, True)
         layout.addWidget(self.web)
         self._js_url = _default_js_url()
+        self._page_ready = False
+        self._pending: tuple[str, str] | None = None
         self.btn_save.clicked.connect(self.save_screenshot)
-        self.clear()
+        self.web.loadFinished.connect(self._on_load)
+        self._build_page()
 
     def _bg_color(self) -> str:
         from ui import theme
@@ -77,75 +165,68 @@ class Viewer3D(QWidget):
             theme.current_mode(), theme.DARK
         )["surface"]
 
-    def clear(self):
-        """Henuz yapi yokken paneli tema rengine boya."""
+    # ---------------------------------------------------------------
+    # Sahne bir kez kuruluyor, sonra yerinde guncelleniyor.
+    #
+    # Eskiden her poz secimi setHtml() ile sayfayi bastan yukluyordu:
+    # 524 KB'lik 3Dmol yeniden ayristiriliyor, WebGL baglami yikilip
+    # yeniden yaratiliyor ve sahne sifirdan kuruluyordu. Tabloda pozlar
+    # arasinda gezerken gorulen donma buydu. Simdi model degistirmek
+    # yalnizca bir JS cagrisi.
+    # ---------------------------------------------------------------
+
+    def _build_page(self):
         if self.web is None:
             return
-        self.web.setHtml(
-            f"<html><body style='background:{self._bg_color()};margin:0'>"
-            "</body></html>"
-        )
+        bg = self._bg_color()
+        self.web.setHtml(_PAGE.replace("__BG__", bg).replace("__JS__", self._js_url),
+                         QUrl.fromLocalFile(str(_static_dir()) + "/"))
+
+    def _on_load(self, ok: bool):
+        self._page_ready = bool(ok)
+        if ok:
+            self._apply_bg()
+            if self._pending is not None:
+                rec, lig = self._pending
+                self._pending = None
+                self._send(rec, lig)
+
+    def _apply_bg(self):
+        if self.web is None or not self._page_ready:
+            return
+        self.web.page().runJavaScript(
+            f"window.msSetBackground && msSetBackground({json.dumps(self._bg_color())})")
+
+    def set_theme(self, mode: str = ""):
+        """Tema degisince arka plani guncelle (sahneyi yeniden kurmadan)."""
+        self._apply_bg()
+
+    def clear(self):
+        if self.web is None:
+            return
+        self._pending = None
+        if self._page_ready:
+            self.web.page().runJavaScript("window.msClear && msClear()")
 
     def show_complex(self, receptor_path: str, ligand_path: str):
         if self.web is None:
             return
-        # Dosyaları oku
-        try:
-            with open(receptor_path, "r") as f:
-                rec_txt = f.read()
-        except Exception:
-            rec_txt = ""
-        try:
-            with open(ligand_path, "r") as f:
-                lig_txt = f.read()
-        except Exception:
-            lig_txt = ""
-
+        rec_txt = _read(receptor_path)
+        lig_txt = _read(ligand_path)
         if not rec_txt and not lig_txt:
-            self.web.setHtml(
-                f"<html><body style='background:{self._bg_color()};"
-                f"color:#9aa3b2;font-family:sans-serif'>"
-                + t("Ligand veya reseptör yüklenemedi.") + "</body></html>"
-            )
+            if self._page_ready:
+                self.web.page().runJavaScript(
+                    "window.msMessage && msMessage("
+                    + json.dumps(t("Ligand veya reseptör yüklenemedi.")) + ")")
             return
+        if not self._page_ready:
+            self._pending = (rec_txt, lig_txt)   # sayfa yuklenince gonderilecek
+            return
+        self._send(rec_txt, lig_txt)
 
-        width = max(self.width(), 600) or 600
-        height = max(self.height(), 500) or 500
-
-        # 3D sahne
-        view = py3Dmol.view(
-            width=width,
-            height=height,
-            js=self._js_url,
-        )
-        # Sabit beyaz, koyu temada panelin ortasinda parlak bir dikdortgen
-        # birakiyordu. Arka plan temadan geliyor; molekul renkleri (gri
-        # kartus, yesil karbon) her iki temada da okunuyor.
-        view.setBackgroundColor(self._bg_color())
-        model_index = 0
-        if rec_txt:
-            view.addModel(rec_txt, "pdbqt")
-            view.setStyle({"model": model_index}, {"cartoon": {"color": "lightgrey"}})
-            model_index += 1
-        if lig_txt:
-            view.addModel(lig_txt, "pdbqt")
-            view.setStyle({"model": model_index}, {"stick": {"colorscheme": "greenCarbon"}})
-
-        view.zoomTo()
-        html = view._make_html()  # py3Dmol sahnesini HTML olarak üretir
-        # py3Dmol'un gövdesi varsayılan beyaz. setBackgroundColor yalnızca
-        # WebGL tuvalini boyuyor; WebGL açılamazsa (sürücü yoksa, uzak
-        # oturumda) geriye koyu temanın ortasında beyaz bir dikdörtgen
-        # kalıyordu. Gövdeyi de boyuyoruz.
-        bg = self._bg_color()
-        html = html.replace(
-            "<body>", f"<body style='background:{bg};margin:0'>", 1
-        )
-        if "<body" not in html:
-            html = f"<style>body{{background:{bg};margin:0}}</style>" + html
-        static_dir = Path(__file__).resolve().parent.parent / "static"
-        base_url = QUrl.fromLocalFile(str(static_dir) + "/")
-        self.web.setHtml(html, base_url)
+    def _send(self, rec_txt: str, lig_txt: str):
+        self.web.page().runJavaScript(
+            f"window.msShow && msShow({json.dumps(rec_txt)}, {json.dumps(lig_txt)})")
 
     def save_screenshot(self):
         if self.web is None:

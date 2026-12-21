@@ -148,6 +148,7 @@ class MainWindow(QMainWindow):
 
         # ---- paneller ----
         self.param_panel = ParamPanel(self.config)
+        self.param_panel.open_setup.connect(self._open_setup)
         self.result_panel = ResultPanel()
         self.viewer3d = Viewer3D()
         self.viewer2d = Viewer2D()
@@ -364,6 +365,7 @@ class MainWindow(QMainWindow):
             if act:
                 act.setChecked(m == mode)
         self.job_panel.set_theme(mode)
+        self.viewer3d.set_theme(mode)   # sahneyi kurmadan arka plani degistir
         self._update_brand_and_theme()
 
     # ------------------------------------------------ docking sekmesi ----

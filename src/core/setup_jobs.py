@@ -28,6 +28,15 @@ ENV_NAME = "molstudio-amber"
 AMBER_PACKAGES = ["ambertools"]
 ACPYPE_PACKAGES = ["acpype", "openbabel"]
 
+# AutoSite, ADFRsuite'in bir parcasi ve MolStudio ile gelmiyor. Scripps
+# kendi kurucusunu kayit arkasinda veriyor; conda'daki HCC kanali ayni
+# demeti (bin/autosite dahil) paketliyor. Ayri bir ortam: demet kendi
+# python'unu ve kutuphanelerini tasiyor, molstudio-amber'in icine
+# karistirmak AmberTools'un bagimliliklarini bozabilir.
+ADFR_ENV_NAME = "molstudio-adfr"
+ADFR_PACKAGES = ["adfr-suite"]
+ADFR_CHANNELS = ["HCC", "conda-forge"]
+
 AF3_REPO = "https://github.com/google-deepmind/alphafold3.git"
 AF3_WEIGHTS_FORM = (
     "https://forms.gle/svvpY4u2jsHEwWYS6"
@@ -53,7 +62,7 @@ def conda_launcher() -> str:
 
 def build_conda_env_script(
     *, launcher: str, env_name: str, packages: list[str], check_bins: list[str],
-    title: str,
+    title: str, channels: list[str] | None = None,
 ) -> str:
     """conda/mamba ile bir ortam kurup icindeki ikilileri dogrulayan script."""
     q = shlex.quote
@@ -61,9 +70,11 @@ def build_conda_env_script(
     checks = " ".join(q(b) for b in check_bins)
     lau = q(launcher)
     env = q(env_name)
+    chans = " ".join("-c " + q(c) for c in (channels or ["conda-forge"]))
     return f"""
 echo "### {title}"
 echo "paketler: {' '.join(packages)}"
+echo "kanallar: {' '.join(channels or ['conda-forge'])}"
 echo "ortam   : {env_name}"
 echo
 
@@ -77,11 +88,11 @@ command -v {lau} >/dev/null 2>&1 || [ -x {lau} ] || {{
 # baska bir ortamin yoluna da takilabilir.
 if {lau} env list | awk '{{print $1}}' | grep -qx {env}; then
   echo "ortam var, paketler guncelleniyor"
-  {lau} install -y -n {env} -c conda-forge {pkgs} || {{
+  {lau} install -y -n {env} {chans} {pkgs} || {{
     echo "paket kurulumu dustu"; exit 1; }}
 else
   echo "ortam kuruluyor (birkac GB indirilebilir)"
-  {lau} create -y -n {env} -c conda-forge {pkgs} || {{
+  {lau} create -y -n {env} {chans} {pkgs} || {{
     echo "ortam kurulamadi"; exit 1; }}
 fi
 
@@ -120,6 +131,20 @@ def build_amber_script(launcher: str) -> str:
         check_bins=["antechamber", "parmchk2", "tleap", "sander",
                     "ambpdb", "MMPBSA.py"],
         title="AmberTools kurulumu (MM-GBSA)",
+    )
+
+
+def build_autosite_script(launcher: str) -> str:
+    """AutoSite'i (ADFRsuite) ayri bir conda ortamina kuran is."""
+    return build_conda_env_script(
+        launcher=launcher,
+        env_name=ADFR_ENV_NAME,
+        packages=ADFR_PACKAGES,
+        channels=ADFR_CHANNELS,
+        # Docking kutusu icin kullandigimiz tek arac autosite; demetin
+        # geri kalani (adfr, agfr) kurulsa da aranmiyor.
+        check_bins=["autosite"],
+        title="AutoSite kurulumu (ADFRsuite, bağlanma cebi bulma)",
     )
 
 

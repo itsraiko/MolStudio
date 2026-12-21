@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from core.autosite import find_autosite
 from core.tools import (
     find_acpype, find_af3, find_amber_env, find_gmx, find_obabel,
 )
@@ -86,6 +87,17 @@ def check_all(cfg) -> list[Check]:
                    "mertebe kadar yavaştır."),
     ))
 
+    asite = find_autosite(getattr(cfg, "autosite_bin", ""))
+    out.append(Check(
+        key="autosite", name="AutoSite",
+        what="Bağlanma cebini otomatik bulur (ADFRsuite). Zorunlu değil: "
+             "kutu merkezini elle de girebilirsiniz.",
+        needed_for=["Docking"],
+        ok=bool(asite), path=asite or "",
+        detail="" if asite else "autosite bulunamadı",
+        required=False,
+    ))
+
     ob = find_obabel()
     out.append(Check(
         key="obabel", name="Open Babel",
@@ -100,7 +112,13 @@ def check_all(cfg) -> list[Check]:
 
 
 def missing(checks: list[Check]) -> list[Check]:
-    return [c for c in checks if not c.ok]
+    """Olmadan ilgili sekmenin calismadigi, eksik araclar."""
+    return [c for c in checks if not c.ok and c.required]
+
+
+def optional_missing(checks: list[Check]) -> list[Check]:
+    """Eksik ama isi durdurmayan araclar (AutoSite gibi)."""
+    return [c for c in checks if not c.ok and not c.required]
 
 
 def warnings(checks: list[Check]) -> list[Check]:
@@ -130,6 +148,7 @@ def format_text(checks: list[Check]) -> str:
         if c.note:
             lines.append(f"     not: {c.note}")
     miss = missing(checks)
+    extra_miss = optional_missing(checks)
     lines.append("=" * 46)
     if miss:
         blocked = blocked_tabs(checks)
@@ -140,5 +159,9 @@ def format_text(checks: list[Check]) -> str:
         lines.append("Kurmak için: arayüzde Araçlar → Kurulum ve ortam, "
                      "ya da ./install.sh")
     else:
-        lines.append(f"Hepsi yerinde ({len(checks)} araç).")
+        n = len(checks) - len(extra_miss)
+        lines.append(f"Zorunlu araçlar yerinde ({n}/{len(checks)}).")
+    if extra_miss:
+        lines.append("İsteğe bağlı, eksik: "
+                     + ", ".join(c.name for c in extra_miss))
     return "\n".join(lines)

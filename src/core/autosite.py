@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import re
 import shutil
 import subprocess
 import tempfile
@@ -95,31 +96,89 @@ def detect_binding_site(
         shutil.rmtree(tmp_root, ignore_errors=True)
 
 
+def find_autosite(autosite_bin: str = "") -> str:
+    """
+    AutoSite ikilisini ara; bulamazsa bos string dondur.
+
+    Hata firlatmiyor: denetim ve kurulum penceresi bunu "var/yok" olarak
+    gostermek icin cagiriyor, orada bir istisna ise yaramaz.
+    """
+    if autosite_bin:
+        path = Path(autosite_bin).expanduser()
+        return str(path) if path.is_file() else ""
+
+    found = shutil.which("autosite")
+    if found:
+        return found
+
+    # conda ortamlari: HCC/adfr-suite paketi bin/autosite kuruyor
+    try:
+        from core.tools import env_bin, list_conda_envs
+        for env in ["molstudio-adfr", "adfr", "molstudio-amber"] + list_conda_envs():
+            cand = env_bin(env, "autosite")
+            if cand:
+                return cand
+    except Exception:
+        pass
+
+    # ADFRsuite'in kendi kurucusunun biraktiğı yerler
+    roots = [Path.home(), Path.home() / "tools", Path("/opt"), Path("/usr/local")]
+    for root in roots:
+        try:
+            for d in sorted(root.glob("ADFRsuite*"), reverse=True):
+                cand = d / "bin" / "autosite"
+                if cand.is_file():
+                    return str(cand)
+        except OSError:
+            continue
+    return ""
+
+
+# Kullaniciya ne yapacagini soyleyen hata. Eskiden yalnizca "PATH'i kontrol
+# edin" diyordu; AutoSite ADFRsuite'in parcasi ve ayri kuruluyor, yani PATH
+# sorunu degil, kurulu olmamasi normal.
+NOT_FOUND_HINT = (
+    "AutoSite bulunamadı. AutoSite, ADFRsuite'in bir parçası ve MolStudio "
+    "ile birlikte gelmiyor.\n\n"
+    "Kurmak için: Araçlar → Kurulum ve ortam… → AutoSite kur\n"
+    "Zaten kuruluysa aynı pencerede 'Yolu göster' ile ADFRsuite'in "
+    "bin/autosite dosyasını seçin; ya da bin/ dizinini PATH'e ekleyin.\n\n"
+    "AutoSite zorunlu değil: kutu merkezini ve kenarını Docking "
+    "sekmesinde elle de girebilirsiniz."
+)
+
+
 def _resolve_autosite_bin(autosite_bin: str | None) -> str:
     if autosite_bin:
         path = Path(autosite_bin).expanduser()
-        if not path.exists():
+        if not path.is_file():
             raise AutoSiteError(f"AutoSite yolu bulunamadı: {path}")
         return str(path)
 
-    from shutil import which
-
-    detected = which("autosite")
-    if detected:
-        return detected
-
-    default_path = Path.home() / "ADFRsuite-1.0" / "bin" / "autosite"
-    if default_path.exists():
-        return str(default_path)
-
-    raise AutoSiteError("AutoSite yürütülebilir dosyası bulunamadı. Lütfen PATH ayarlarını kontrol edin.")
+    found = find_autosite()
+    if found:
+        return found
+    raise AutoSiteError(NOT_FOUND_HINT)
 
 
 def _find_primary_cluster_file(out_dir: Path, receptor_stem: str) -> Path:
-    candidates = sorted(out_dir.glob(f"{receptor_stem}_cl_*.pdb"))
-    if not candidates:
+    """
+    En iyi kumenin dosyasi.
+
+    AutoSite kumeleri `<stem>_cl_1.pdb`, `_cl_2.pdb` ... diye adlandiriyor.
+    Bunlari metin olarak siralamak `_cl_10`'u `_cl_2`'nin onune koyuyor;
+    on ya da daha fazla kume cikan bir reseptorde "en iyi" kume sessizce
+    yanlis olani oluyor ve docking kutusu yanlis cebe oturuyor.
+    """
+    found: list[tuple[int, Path]] = []
+    for path in out_dir.glob(f"{receptor_stem}_cl_*.pdb"):
+        m = re.search(r"_cl_(\d+)\.pdb$", path.name)
+        if m:
+            found.append((int(m.group(1)), path))
+    if not found:
         raise AutoSiteError("AutoSite çıktısında herhangi bir küme dosyası (.pdb) bulunamadı.")
-    return candidates[0]
+    found.sort(key=lambda pair: pair[0])
+    return found[0][1]
 
 
 def _parse_pdb_coords(pdb_path: Path) -> list[tuple[float, float, float]]:
@@ -145,13 +204,16 @@ def _parse_pdb_coords(pdb_path: Path) -> list[tuple[float, float, float]]:
 
 
 def _compute_center(coords: list[tuple[float, float, float]]) -> tuple[float, float, float]:
-    xs = [c[0] for c in coords]
-    ys = [c[1] for c in coords]
-    zs = [c[2] for c in coords]
-    cx = (min(xs) + max(xs)) / 2.0
-    cy = (min(ys) + max(ys)) / 2.0
-    cz = (min(zs) + max(zs)) / 2.0
-    return (_round3(cx), _round3(cy), _round3(cz))
+    """
+    Kumenin dolgu noktalarinin agirlik merkezi.
+
+    Sinir kutusunun ortasi degil: kivrik ya da uzamis bir cepte kutu
+    ortasi cebin tamamen disina dusebiliyor, o zaman docking kutusu
+    cozucunun ortasina kuruluyor. Agirlik merkezi tanimi geregi nokta
+    bulutunun icinde kaliyor.
+    """
+    n = len(coords)
+    return tuple(_round3(sum(c[i] for c in coords) / n) for i in range(3))
 
 
 def _compute_size(

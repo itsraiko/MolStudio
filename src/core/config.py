@@ -33,6 +33,7 @@ CONF_PATH = CONF_DIR / "config.json"
 class Config:
     # ---- docking (Vina-ACO) ----
     vina_bin: str = ""              # vina_aco ikilisi
+    autosite_bin: str = ""          # ADFRsuite/bin/autosite (istege bagli)
     receptor: str = ""
     ligand_dir: str = ""
     center: list[float] = None

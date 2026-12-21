@@ -21,10 +21,11 @@ from PySide6.QtWidgets import (
 from core.config import Config
 from core.jobs import JobManager
 from core.setup_jobs import (
-    AF3_WEIGHTS_FORM, ENV_NAME, build_acpype_script, build_af3_check_script,
-    build_af3_install_script, build_amber_script, build_gromacs_script,
-    conda_launcher,
+    ADFR_ENV_NAME, AF3_WEIGHTS_FORM, ENV_NAME, build_acpype_script,
+    build_af3_check_script, build_af3_install_script, build_amber_script,
+    build_autosite_script, build_gromacs_script, conda_launcher,
 )
+from core.autosite import find_autosite
 from core.tools import (
     find_acpype, find_af3, find_amber_env, find_gmx, find_obabel,
 )
@@ -92,6 +93,7 @@ class SetupDialog(QDialog):
         acp = find_acpype(self.config.acpype_env)
         gmx = find_gmx(self.config.gmx_bin)
         ob = find_obabel()
+        asite = find_autosite(self.config.autosite_bin)
 
         return [
             {
@@ -153,6 +155,19 @@ class SetupDialog(QDialog):
                            "GPU'nuzu kullanmaz; bu yüzden kaynaktan "
                            "derleniyor. Kuvvet alanları (ff19SB dahil) "
                            "GROMACS'in kendisiyle gelir, ayrıca kurulmaz."),
+            },
+            {
+                "name": "AutoSite",
+                "what": t("Bağlanma cebini otomatik bulur (Docking "
+                          "sekmesindeki 'Cebi bul'). ADFRsuite'in bir "
+                          "parçası; zorunlu değil, kutuyu elle de "
+                          "girebilirsiniz. Ortam: {}.").format(ADFR_ENV_NAME),
+                "ok": bool(asite),
+                "detail": asite or t("bulunamadı"),
+                "button": "Kur",
+                "action": self._install_autosite,
+                "extra_button": "Yolu göster",
+                "extra_action": self._pick_autosite,
             },
             {
                 "name": "Open Babel",
@@ -298,6 +313,33 @@ class SetupDialog(QDialog):
             + t("İndirme birkaç GB.") + "\n\n" + t("Devam edilsin mi?"),
             t("AmberTools kurulumu"),
         )
+
+    def _install_autosite(self):
+        launcher = self._conda_or_warn()
+        if not launcher:
+            return
+        self._launch(
+            "setup", "AutoSite kurulumu", build_autosite_script(launcher),
+            t("ADFRsuite, '{}' adlı ayrı bir conda ortamına kurulacak "
+              "(HCC kanalı, ~100 MB).").format(ADFR_ENV_NAME) + "\n"
+            + t("Ayrı ortam, çünkü demet kendi Python'unu taşıyor ve "
+                "AmberTools ortamına karıştırmak onun bağımlılıklarını "
+                "bozabilir.") + "\n\n"
+            + t("Devam edilsin mi?"),
+            t("AutoSite kurulumu"),
+        )
+
+    def _pick_autosite(self):
+        from PySide6.QtWidgets import QFileDialog
+        path, _ = QFileDialog.getOpenFileName(
+            self, t("AutoSite ikilisi (ADFRsuite/bin/autosite)"),
+            str(Path.home()),
+        )
+        if not path:
+            return
+        self.config.autosite_bin = path
+        self.config.save()
+        self.refresh()
 
     def _install_acpype(self):
         launcher = self._conda_or_warn()

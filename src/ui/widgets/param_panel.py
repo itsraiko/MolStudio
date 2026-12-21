@@ -7,11 +7,16 @@ from PySide6.QtCore import QLocale, Qt, QThread, QObject, Signal
 from pathlib import Path
 import os
 from core.config import Config
-from core.autosite import AutoSiteError, AutoSiteResult, detect_binding_site
+from core.autosite import (
+    AutoSiteError, AutoSiteResult, detect_binding_site, find_autosite)
 from core.vina_aco import find_vina_aco, ACO_PRESETS, PRESET_HINTS
 
 
 class ParamPanel(QWidget):
+
+    # Kurulum penceresini acmasi icin ana pencereye sinyal.
+    open_setup = Signal()
+
     def __init__(self, config: Config):
         super().__init__()
         self.config = config
@@ -276,7 +281,7 @@ class ParamPanel(QWidget):
 
         self._set_autosite_busy(True)
 
-        worker = _AutoSiteWorker(str(receptor))
+        worker = _AutoSiteWorker(str(receptor), self.config.autosite_bin)
         thread = QThread(self)
         self._autosite_worker = worker
         self._autosite_thread = thread
@@ -368,20 +373,52 @@ class ParamPanel(QWidget):
         box.setText(message)
         if details:
             box.setDetailedText(details)
+
+        # AutoSite kurulu degilse hata bir cikmaz olmasin: buradan ya
+        # kurulum penceresi acilsin ya da var olan bir kurulumun yolu
+        # gosterilsin. Eskiden yalnizca "PATH'i kontrol edin" yaziyordu
+        # ve arayuzde yol girilecek bir yer de yoktu.
+        missing = not find_autosite(self.config.autosite_bin)
+        if missing:
+            btn_setup = box.addButton(t("Kurulum penceresi…"),
+                                      QMessageBox.ActionRole)
+            btn_pick = box.addButton(t("Yolu göster…"), QMessageBox.ActionRole)
+            box.addButton(QMessageBox.Close)
+            box.exec()
+            if box.clickedButton() is btn_setup:
+                self.open_setup.emit()
+            elif box.clickedButton() is btn_pick:
+                self.pick_autosite()
+            return
         box.exec()
+
+    def pick_autosite(self):
+        """ADFRsuite'in autosite ikilisini elle goster ve kaydet."""
+        path, _ = QFileDialog.getOpenFileName(
+            self, t("AutoSite ikilisi (ADFRsuite/bin/autosite)"), "",
+            "Executables (*)")
+        if not path:
+            return
+        self.config.autosite_bin = path
+        self.config.save()
+        QMessageBox.information(
+            self, "AutoSite",
+            t("AutoSite yolu kaydedildi:") + f"\n{path}")
 
 
 class _AutoSiteWorker(QObject):
     finished = Signal(object)
     failed = Signal(object)
 
-    def __init__(self, receptor_path: str):
+    def __init__(self, receptor_path: str, autosite_bin: str = ""):
         super().__init__()
         self._receptor_path = receptor_path
+        self._autosite_bin = autosite_bin
 
     def run(self):
         try:
-            result = detect_binding_site(self._receptor_path)
+            result = detect_binding_site(self._receptor_path,
+                                         autosite_bin=self._autosite_bin or None)
         except Exception as exc:
             self.failed.emit(exc)
         else:

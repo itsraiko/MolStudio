@@ -528,4 +528,23 @@ EN.update({
     'top-1 %36.7 · ~0.63 s/ligand — tarama hızı için': 'top-1 36.7% · ~0.63 s/ligand — for screening speed',
     "top-1 %41.7 · ~0.83 s/ligand — Vina exh 1'e yakın doğruluk, ~9 kat az değerlendirme": 'top-1 41.7% · ~0.83 s/ligand — accuracy close to Vina exh 1, ~9x fewer evaluations',
     'top-1 %47.0 · ~2.19 s/ligand — Vina exh 8 (%50.4, ~37.9 s) ile kıyaslanabilir': 'top-1 47.0% · ~2.19 s/ligand — comparable to Vina exh 8 (50.4%, ~37.9 s)',
+    "QtWebEngine bulunamadı:": "QtWebEngine not found:",
+    "ADFRsuite, '{}' adlı ayrı bir conda ortamına kurulacak (HCC kanalı, ~100 MB).":
+        "ADFRsuite will be installed into a separate conda environment named '{}' (HCC channel, ~100 MB).",
+    'AutoSite ikilisi (ADFRsuite/bin/autosite)':
+        'AutoSite binary (ADFRsuite/bin/autosite)',
+    'AutoSite kurulumu':
+        'AutoSite installation',
+    'AutoSite yolu kaydedildi:':
+        'AutoSite path saved:',
+    "Ayrı ortam, çünkü demet kendi Python'unu taşıyor ve AmberTools ortamına karıştırmak onun bağımlılıklarını bozabilir.":
+        "A separate environment, because the suite carries its own Python and mixing it into the AmberTools environment can break that environment's dependencies.",
+    "Bağlanma cebini otomatik bulur (Docking sekmesindeki 'Cebi bul'). ADFRsuite'in bir parçası; zorunlu değil, kutuyu elle de girebilirsiniz. Ortam: {}.":
+        "Finds the binding pocket automatically ('Find pocket' on the Docking tab). Part of ADFRsuite; optional, you can also enter the box by hand. Environment: {}.",
+    'Kurulum penceresi…':
+        'Installation window…',
+    'Yolu göster…':
+        'Choose path…',
+    'Yolu göster':
+        'Choose path',
 })

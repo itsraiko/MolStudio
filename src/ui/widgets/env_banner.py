@@ -20,10 +20,16 @@ from core.preflight import Check, blocked_tabs, check_all, missing, warnings
 from core.tools import checks_cancelled, resume_checks
 
 
+# Koşan denetimler. Python tarafinda referans kalmazsa cop toplayici
+# QThread'i koşarken yok ediyor.
+_LIVE_THREADS: set = set()
+
+
 class EnvCheckWorker(QObject):
     """Ortam denetimini arka planda koşturur."""
 
     done = Signal(list)
+    finished = Signal()
 
     def __init__(self, cfg):
         super().__init__()
@@ -38,9 +44,13 @@ class EnvCheckWorker(QObject):
                             detail=t("denetim başarısız") + f": {exc}")]
         if checks_cancelled():
             # İptal edilmiş bir denetimin sonucu her aracı eksik gösterir;
-            # bunu rapor etmek yanıltıcı olur. Boş liste = rapor yok.
-            checks = []
+            # bunu rapor etmek yanıltıcı olur. İptalde hiç yayınlamıyoruz:
+            # pencere kapanırken alıcı çoktan yok olmuş olabilir ve emit
+            # 'Signal source has been deleted' ile düşer.
+            self.finished.emit()
+            return
         self.done.emit(checks)
+        self.finished.emit()
 
 
 class EnvBanner(QWidget):
@@ -107,12 +117,20 @@ def start_env_check(window, cfg, callback=None) -> tuple[QThread, EnvCheckWorker
     'QThread: Destroyed while thread is still running' ile düşüyor.
     """
     resume_checks()   # onceki bir iptal yeni denetimi bosa dusurmesin
-    thread = QThread(window)
+    # Pencereye COCUK YAPMIYORUZ. Pencere, denetim surerken yok olursa
+    # (kapanis zaman asimina ugrarsa) cocuk QThread de onunla birlikte
+    # silinir ve 'QThread: Destroyed while thread is still running' ile
+    # cokeriz. Bunun yerine _LIVE_THREADS canli tutuyor, is bitince
+    # kendisi cikiyor.
+    thread = QThread()
     worker = EnvCheckWorker(cfg)
     worker.moveToThread(thread)
     thread.started.connect(worker.run)
-    worker.done.connect(thread.quit)
+    worker.finished.connect(thread.quit)
     if callback is not None:
         worker.done.connect(callback)
+    thread.finished.connect(worker.deleteLater)
+    _LIVE_THREADS.add((thread, worker))
+    thread.finished.connect(lambda: _LIVE_THREADS.discard((thread, worker)))
     thread.start()
     return thread, worker
