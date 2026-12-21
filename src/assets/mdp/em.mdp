@@ -1,6 +1,6 @@
 ; ════════════════════════════════════════════════════════════════════
 ;  1/4  ENERJI MINIMIZASYONU  (serbest, kisitsiz)
-;  QuickVinaGPU-GUI tarafindan uretildi
+;  MolStudio tarafindan uretildi
 ; ════════════════════════════════════════════════════════════════════
 integrator               = steep
 emtol                    = 100.0

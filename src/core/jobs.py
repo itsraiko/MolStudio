@@ -8,7 +8,7 @@ eder ve tekrar acildiginda kuyrukta kaldigi yerden gorunur.
 
 Her isin diskte bir dizini var:
 
-    ~/.qvina_gui/jobs/<job_id>/
+    ~/.molstudio/jobs/<job_id>/
         job.json   -- ne oldugu, parametreleri, cikti dizini
         run.sh     -- uretilen kabuk script'i (okunabilir, elle de kosar)
         log.txt    -- birlesik stdout+stderr, canli
@@ -32,7 +32,11 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
-JOBS_DIR = Path.home() / ".qvina_gui" / "jobs"
+# Dizin config ile ORTAK: eski ada tasima orada bir kez yapiliyor, burada
+# ikinci bir kopya tutmak iki dizinin birbirinden ayrilmasi demekti.
+from core.config import CONF_DIR  # noqa: E402
+
+JOBS_DIR = CONF_DIR / "jobs"
 
 QUEUED = "QUEUED"
 RUNNING = "RUNNING"
@@ -280,7 +284,7 @@ def _wrap_script(body: str, d: Path) -> str:
     kendisi ele aliyor. Son durumu exit kodu belirliyor.
     """
     return f"""#!/usr/bin/env bash
-# QuickVinaGPU-GUI tarafindan uretildi. Elle de kosabilirsiniz:
+# MolStudio tarafindan uretildi. Elle de kosabilirsiniz:
 #     bash {d}/run.sh
 set -uo pipefail
 cd "{d}"

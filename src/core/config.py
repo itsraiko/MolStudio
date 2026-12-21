@@ -3,7 +3,29 @@ import json
 from dataclasses import dataclass, asdict
 from pathlib import Path
 
-CONF_DIR = Path.home() / ".qvina_gui"
+APP_DIR = Path.home() / ".molstudio"
+_LEGACY_DIR = Path.home() / ".qvina_gui"
+
+
+def _app_dir() -> Path:
+    """
+    Uygulamanin ayar ve is gecmisi dizini.
+
+    Proje QuickVinaGPU-GUI adiyla baslamisti; ad degisince eski dizindeki
+    ayarlar ve is gecmisi sessizce terk edilmesin diye bir kez tasiniyor.
+    Tasima basarisiz olursa (izin, farkli dosya sistemi) eski dizin
+    kullanilmaya devam ediyor -- veriyi kaybetmektense eski adla
+    yasamak yeglenir.
+    """
+    if not APP_DIR.exists() and _LEGACY_DIR.is_dir():
+        try:
+            _LEGACY_DIR.rename(APP_DIR)
+        except OSError:
+            return _LEGACY_DIR
+    return APP_DIR
+
+
+CONF_DIR = _app_dir()
 CONF_PATH = CONF_DIR / "config.json"
 
 
@@ -46,7 +68,7 @@ class Config:
     theme: str = "dark"
 
     # ---- çalışma kökü ----
-    work_root: str = ""             # boşsa ~/.qvina_gui/work
+    work_root: str = ""             # boşsa ~/.molstudio/work
 
     def __post_init__(self):
         if self.center is None:

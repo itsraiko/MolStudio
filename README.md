@@ -37,7 +37,7 @@ git clone <depo> MolStudio && cd MolStudio
    `libxcb-cursor0` gibi kütüphaneler wheel'in içinde gelmiyor.
 2. **Arayüz** — `.venv` sanal ortamı + `requirements.txt`. QtWebEngine da
    kurulur, yani 3D görüntüleyici açık gelir.
-3. **conda ortamı** `qvgui-amber` — AmberTools (MMPBSA.py dahil), acpype,
+3. **conda ortamı** `molstudio-amber` — AmberTools (MMPBSA.py dahil), acpype,
    Open Babel. conda yoksa önce Miniforge kurar.
 4. **Vina-ACO** — klonlar ve derler.
 5. **GROMACS** — kaynaktan, CUDA ile, `~/tools/gromacs-<sürüm>` altına.
@@ -99,7 +99,7 @@ Aynı düğmeler ilgili sekmelerin altında da duruyor.
 | Araç | Nerede | Ne yapar | Sınırı |
 |---|---|---|---|
 | **Vina-ACO** | Docking | Depoyu klonlar, `build.sh` ile derler | — |
-| **AmberTools** | MM-GBSA | conda-forge → `qvgui-amber` ortamı | birkaç GB indirme |
+| **AmberTools** | MM-GBSA | conda-forge → `molstudio-amber` ortamı | birkaç GB indirme |
 | **acpype** | MD | Aynı ortama `acpype` + `openbabel` | — |
 | **GROMACS** | MD | Kaynaktan, CUDA ile, `~/tools/gromacs-<sürüm>` altına | 20–60 dk derleme |
 | **AlphaFold3** | AlphaFold3 | Depo + venv + `jax[cuda12]` + `alphafold3`, `run_af3.sh` | **ağırlıkları kuramaz** |
@@ -321,7 +321,7 @@ durdurmaz, tekrar açtığınızda kuyrukta kaldıkları yerden görünürler.
 Her işin diskte bir dizini var:
 
 ```
-~/.qvina_gui/jobs/<job_id>/
+~/.molstudio/jobs/<job_id>/
     job.json   ne olduğu ve parametreleri
     run.sh     üretilen kabuk script'i — elle de koşar
     log.txt    birleşik stdout+stderr, canlı
@@ -343,7 +343,7 @@ süreçleri geride kalmasın diye.
 src/
   main.py
   core/
-    config.py        ayarlar (~/.qvina_gui/config.json)
+    config.py        ayarlar (~/.molstudio/config.json)
     jobs.py          kalıcı iş kuyruğu
     tools.py         harici araç keşfi
     runner.py        docking (Vina-ACO)

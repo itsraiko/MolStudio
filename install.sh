@@ -24,7 +24,7 @@ LOG="$HERE/install.log"
 
 VENV="$HERE/.venv"
 TOOLS="$HOME/tools"
-CONDA_ENV="qvgui-amber"
+CONDA_ENV="molstudio-amber"
 MINIFORGE="$HOME/miniforge3"
 
 DO_GUI=1; DO_SYS=1; DO_CONDA=1; DO_ACO=1; DO_GROMACS=1; DO_AF3=1
@@ -230,7 +230,7 @@ if [ "$DO_CONDA" -eq 1 ]; then
   fi
 
   if [ -n "$CONDA" ] && [ -x "$CONDA" ]; then
-    # Ortam adı tam eşleşmeli: 'grep qvgui-amber' başka bir ortamın
+    # Ortam adı tam eşleşmeli: 'grep molstudio-amber' başka bir ortamın
     # yoluna da takılabiliyor.
     if "$CONDA" env list 2>/dev/null | awk '{print $1}' | grep -qx "$CONDA_ENV"; then
       info "'$CONDA_ENV' ortamı var, paketler güncelleniyor"

@@ -23,7 +23,7 @@ from pathlib import Path
 
 # Her iki panelin de kullandigi tek ortam. Ayri ayri iki ortam kurmak ayni
 # AmberTools'u iki kez indirmek demek (acpype zaten ambertools'a bagimli).
-ENV_NAME = "qvgui-amber"
+ENV_NAME = "molstudio-amber"
 
 AMBER_PACKAGES = ["ambertools"]
 ACPYPE_PACKAGES = ["acpype", "openbabel"]
@@ -73,7 +73,7 @@ command -v {lau} >/dev/null 2>&1 || [ -x {lau} ] || {{
 }}
 {lau} --version 2>&1 | head -2
 
-# Ortam var mi? 'env list' ciktisinda ADI tam eslesmeli: 'grep qvgui-amber'
+# Ortam var mi? 'env list' ciktisinda ADI tam eslesmeli: 'grep molstudio-amber'
 # baska bir ortamin yoluna da takilabilir.
 if {lau} env list | awk '{{print $1}}' | grep -qx {env}; then
   echo "ortam var, paketler guncelleniyor"
