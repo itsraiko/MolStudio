@@ -33,6 +33,12 @@ ACPYPE_PACKAGES = ["acpype", "openbabel"]
 # demeti (bin/autosite dahil) paketliyor. Ayri bir ortam: demet kendi
 # python'unu ve kutuphanelerini tasiyor, molstudio-amber'in icine
 # karistirmak AmberTools'un bagimliliklarini bozabilir.
+# Meeko + RDKit + Open Babel. AmberTools ortamina karistirmiyoruz:
+# Meeko guncel RDKit istiyor, AmberTools kendi surumune bagli ve ikisi
+# ayni ortamda cakisiyor.
+MEEKO_ENV_NAME = "molstudio-prep"
+MEEKO_PACKAGES = ["meeko", "rdkit", "openbabel", "numpy", "scipy"]
+
 ADFR_ENV_NAME = "molstudio-adfr"
 ADFR_PACKAGES = ["adfr-suite"]
 ADFR_CHANNELS = ["HCC", "conda-forge"]
@@ -131,6 +137,20 @@ def build_amber_script(launcher: str) -> str:
         check_bins=["antechamber", "parmchk2", "tleap", "sander",
                     "ambpdb", "MMPBSA.py"],
         title="AmberTools kurulumu (MM-GBSA)",
+    )
+
+
+def build_meeko_script(launcher: str) -> str:
+    """Meeko'yu (ligand/reseptor PDBQT hazirligi) kuran is."""
+    return build_conda_env_script(
+        launcher=launcher,
+        env_name=MEEKO_ENV_NAME,
+        packages=MEEKO_PACKAGES,
+        # scrub.py meeko paketiyle birlikte geliyor; SMILES girdisi ve
+        # protonasyon icin sart, o yuzden onu da siniyoruz.
+        check_bins=["mk_prepare_ligand.py", "mk_prepare_receptor.py",
+                    "scrub.py", "obabel"],
+        title="Meeko kurulumu (SDF/MOL2/PDB → PDBQT)",
     )
 
 

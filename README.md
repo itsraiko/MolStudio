@@ -8,14 +8,15 @@ toplayan bir PySide6 uygulaması.
 **© 2026 Alican** · [Kullanım koşulları ve atıf](#lisans)
 
 ```
-Docking  →  MM-GBSA  →  MD
-   ↑
-AlphaFold3
+Hazırlık  →  Docking  →  MM-GBSA  →  MD
+                ↑
+            AlphaFold3
 ```
 
 | Sekme | Ne yapar | Hangi araçla |
 |---|---|---|
-| **Docking** | Kütüphane taraması, poz üretimi, 3D/2D görüntüleme | [Vina-ACO](https://github.com/CinarogluLab/Vina-ACO) (AutoDock Vina 1.2.7 + karınca kolonisi) |
+| **Hazırlık** | SDF/MOL2/MOL/PDB/SMILES → PDBQT; kristal yapı temizleme | [Meeko](https://github.com/forlilab/Meeko) + `scrub.py` + Open Babel |
+| **Docking** | Kütüphane taraması, poz üretimi, 3D/2D görüntüleme | [Vina-ACO](https://github.com/CinarogluLab/Vina-ACO) · [QuickVina2-GPU](https://github.com/DeltaGroupNJUPT/Vina-GPU-2.1) |
 | **AlphaFold3** | Sekanstan yapı, protein–ligand ko-katlama, güven skorları | yerel AF3 kurulumu + ColabFold MMseqs2 MSA |
 | **MM-GBSA** | Docking pozlarını yeniden sıralama | AmberTools: antechamber → tleap → sander → MMPBSA.py |
 | **MD** | Protein–ligand kompleksinin açık çözücüde dinamiği | GROMACS + acpype (GAFF2/AM1-BCC) |
@@ -101,6 +102,8 @@ Aynı düğmeler ilgili sekmelerin altında da duruyor.
 | Araç | Nerede | Ne yapar | Sınırı |
 |---|---|---|---|
 | **Vina-ACO** | Docking | Depoyu klonlar, `build.sh` ile derler | — |
+| **QuickVina2-GPU** | Kurulum penceresi | Vina-GPU-2.1'i klonlar, `make source` ile derler | OpenCL başlıkları + `libOpenCL` gerekir |
+| **Meeko** | Hazırlık | conda-forge → `molstudio-prep` ortamı (meeko, rdkit, openbabel) | — |
 | **AmberTools** | MM-GBSA | conda-forge → `molstudio-amber` ortamı | birkaç GB indirme |
 | **acpype** | MD | Aynı ortama `acpype` + `openbabel` | — |
 | **GROMACS** | MD | Kaynaktan, CUDA ile, `~/tools/gromacs-<sürüm>` altına | 20–60 dk derleme |
@@ -135,7 +138,101 @@ editable kurulum yüzlerce mutlak yolu `.pth`/`.py` dosyalarına gömüyor,
 `venv/bin/pip install -e .` yeniden çalıştırılmalı. **Kurulumu denetle** bunu
 da sınar.
 
-### Docking motoru (Vina-ACO)
+### Hazırlık (Meeko)
+
+Docking motorları PDBQT bekler; kristal yapılardan ve çizim programlarından
+çıkan dosyalar hiçbir zaman doğrudan hazır değildir. Bu sekme ikisini de
+çeviriyor.
+
+**Ligand tarafı.** `.sdf`, `.mol2`, `.mol`, `.pdb` ve SMILES (`.smi`) girdi
+olarak kabul ediliyor. Akış: `scrub.py` (3B koordinat + protonasyon) →
+`mk_prepare_ligand.py` → PDBQT. `.mol2` önce Open Babel ile SDF'e çevriliyor
+(Meeko mol2'yi RDKit üzerinden okuyamıyor).
+
+> **`scrub.py` kapatılabilir ama sessiz değil.** Meeko 3B koordinat ve doğru
+> protonasyon *bekler*, kendisi üretmez. 2B bir SDF'i doğrudan Meeko'ya vermek
+> "çalıştı" der ve bütün atomları düzlemde olan bir PDBQT yazar; docking de
+> çöker değil, anlamsız sonuç verir. Kutucuğun yanındaki not bunu söylüyor.
+
+> **Ad çakışması.** Meeko çıktı adını molekülün **adından** türetiyor. İki
+> girdide aynı ad geçerse ikincisi birincisini ezer. Ölçtüm: 3 girdiden
+> (2 + 2 + 1 molekül) tek dizine yazdırınca 5 yerine 2 dosya çıkıyordu ve
+> hiçbir uyarı yoktu. Artık her girdi kendi alt dizinine yazıyor, sonra düz
+> dizine taşınıyor; çakışanlara girdi adı ekleniyor (`AZM__pair3d.pdbqt`) ve
+> işin sonunda kaç tane olduğu raporlanıyor.
+
+**Reseptör tarafı.** Araya bir **envanter** adımı girdi: yapı taranıyor,
+protein dışı her kalıntı türü (ko-kristal ligand / metal / glikan / kriyo
+katkısı / su) tabloda listeleniyor, kullanıcı neyin kalacağını işaretliyor, ve
+*temizlenmiş* PDB Meeko'ya öyle gidiyor. Bu adım iki gerçek hatanın önüne
+geçmek için var:
+
+- **Ko-kristal ligand ve sular reseptörde kalıyor.** 6Q4G'yi doğrudan
+  `mk_prepare_receptor.py`'a verdiğimde çıkan PDBQT'de HJK ligandının 40 atomu
+  ve 642 su atomu duruyordu — cebi dolu bir reseptöre docking. Meeko yalnızca
+  `HJK not in residue_templates` diye bir `RuntimeWarning` basıp devam ediyor.
+- **Glikanlar işi tamamen durduruyor.** 3IAI'de NAG/MAN/BMA yüzünden
+  `Template generation failed … linking fragments` ile düşüyor.
+
+**Metaller varsayılan olarak KALIYOR**, ko-kristal ligand varsayılan olarak
+**çıkıyor**. hCA IX gibi hedeflerde Zn cebin kendisi; temizlenmiş yapıyla Meeko
+onu doğru tipliyor (`+2.000`, tip `Zn`). Alternatif konumlar da tek bir harfe
+indiriliyor ve harf siliniyor — bırakılırsa Meeko yine
+`residues with alternate location` deyip duruyor.
+
+Kutu, tercihen bir **referans ligand PDB**'sinden çıkarılıyor
+(`--box_enveloping` + dolgu); yoksa Docking sekmesindeki kutu kullanılıyor.
+`.gpf` (AutoGrid girdisi) istenmişse kutu **zorunlu**: Meeko kutusuz
+`missing box center to write .gpf file for autogrid4` deyip çıkış 2 ile düşüyor.
+
+İş bittiğinde hazırlanan reseptör ve ligand dizini Docking sekmesine
+kendiliğinden yazılıyor.
+
+### Docking motorları
+
+İki motor var; Docking sekmesinin başındaki açılır listeden seçiliyor. İkisi de
+aynı PDBQT'yi okuyup `<ad>_out.pdbqt` yazar, yani sonuç tablosu, poz ayırma,
+MM-GBSA ve MD akışı ikisinde de aynı çalışır. Fark **aramada**:
+
+| | Vina-ACO | QuickVina2-GPU |
+|---|---|---|
+| Donanım | CPU (`--cpu` ile ölçeklenir) | GPU, OpenCL |
+| Arama | karınca kolonisi (ya da stok Vina MC) | Monte Carlo, binlerce paralel hat |
+| Skorlama | vina, vinardo, ad4 | yalnızca vina |
+| Güçlü yanı | poz tahmini | kütüphane taraması |
+| Bu makinede (RTX 5060, tek ligand) | `fast` ön ayarı ~1 s | 2.4 s (ilk koşuda ızgara kurulumu dahil) |
+
+Motorun yolu motora göre **ayrı** saklanıyor: listeden geçiş yapınca alan
+kendiliğinden o motorun ikilisine dönüyor. Tek bir alanda tutmak, bir motorun
+ikilisini diğerine vermek demek olurdu.
+
+#### QuickVina2-GPU
+
+```bash
+git clone https://github.com/DeltaGroupNJUPT/Vina-GPU-2.1.git ~/tools/Vina-GPU-2.1
+cd ~/tools/Vina-GPU-2.1/QuickVina2-GPU-2.1
+sed -i "s|^WORK_DIR=.*|WORK_DIR=$PWD|" Makefile    # depoda yazarın yolu gömülü
+make source                                        # -> QuickVina2-GPU-2-1
+```
+
+Üç tuzağı var, üçü de "koşu başarıyla biter" ya da "sebebi görünmeden çöker"
+cinsinden:
+
+- **`--opencl_binary_path` verilmezse program segfault atar.** Ölçtüm: çıkış
+  139, log `GPU Device: …` satırında kesiliyor. Varsayılanı `.` olduğu için
+  kendi dizininden çalıştırınca sorunsuz, başka yerden çalıştırınca çöküyor.
+  MolStudio bayrağı **her** çağrıda veriyor.
+- **Depodaki hazır `Vina-GPU` ikilisi bu makinede çalışmıyor**:
+  `libboost_program_options.so.1.77.0` arıyor ve sistemde 1.83 var. Arayüz
+  önce `Makefile`'ın ürettiği `QuickVina2-GPU-2-1` adına bakar.
+- **`Kernel1_Opt.bin` / `Kernel2_Opt.bin` ikilinin yanında olmalı.** Yoksa ilk
+  koşu onları derler (dakikalar). Kurulum işi derleme biter bitmez bir kez
+  çalıştırıp bu gecikmeyi öne alıyor; **Doğrula** düğmesi de eksikse söylüyor.
+
+`--thread` paralel arama hattı sayısıdır (varsayılan 8000). Büyük kutuda GPU
+belleğini doldurabilir.
+
+#### Vina-ACO
 
 Hazır ikili dağıtılmıyor, derlemek gerekiyor (C++14, CMake ≥ 3.16, Boost):
 
@@ -174,10 +271,6 @@ başlıyor ve yanlış bir poz sessizce makul görünen bir sayı üretiyor.
 
 ACO'da `--exhaustiveness` bağımsız **koloni** sayısıdır, Vina MC'deki anlamı
 değil. Arayüzde 0 bırakılırsa `vina_aco` kendi varsayılanını kullanır.
-
-> **Not:** Bu sürümde GPU docking yolu (QuickVina2-GPU) kaldırıldı. Çok büyük
-> kütüphaneler için GPU hâlâ daha hızlıdır; Vina-ACO CPU'da koşar ve `--cpu`
-> ile ölçeklenir.
 
 ### AlphaFold3
 
@@ -348,8 +441,10 @@ src/
     config.py        ayarlar (~/.molstudio/config.json)
     jobs.py          kalıcı iş kuyruğu
     tools.py         harici araç keşfi
-    runner.py        docking (Vina-ACO)
-    vina_aco.py      ikili bulma + derleme işi
+    runner.py        docking koşusu (motordan bağımsız)
+    engines.py       motor kaydı: Vina-ACO, QuickVina2-GPU
+    vina_aco.py      Vina-ACO ikilisi: bulma + derleme işi
+    prepare.py       Meeko hazırlığı + yapı envanteri/temizleme
     af3.py           AF3 girdisi, koşusu, sonuç okuma
     mmgbsa.py        MM-GBSA iş üretimi
     md.py            GROMACS/acpype iş üretimi
@@ -357,14 +452,16 @@ src/
     gpu.py           nvidia-smi sorgusu
   ui/
     main_window.py
-    widgets/         param, result, viewer_2d/3d, job, af3, mmgbsa, md panelleri
+    widgets/         prepare, param, result, viewer_2d/3d, job, af3,
+                     mmgbsa, md panelleri
   assets/
     mdp/             GROMACS mdp şablonları
     scripts/         mmgbsa_workflow.bash, prep_receptor_amber.py,
                      merge_topology.py, make_index.py
 ```
 
-3D görüntüleyici QtWebEngine istiyor (`pip install PySide6-Addons py3Dmol`).
+3D görüntüleyici QtWebEngine istiyor (`pip install PySide6-Addons`; 3Dmol.js
+depoda geliyor).
 Yoksa arayüz yine açılır, yalnızca o panelin yerinde bir açıklama durur;
 docking, AF3, MM-GBSA ve MD etkilenmez.
 
@@ -414,6 +511,13 @@ Testler yalnızca standart kütüphaneyi kullanır:
 ```bash
 PYTHONPATH=src .venv/bin/python -m unittest discover -s tests
 ```
+
+| Dosya | Neyi kilitliyor |
+|---|---|
+| `test_prepare.py` | yapı envanteri, temizleme (metal kalır, ligand/su gider), altloc harfinin silinmesi, üretilen scriptlerin sözdizimi |
+| `test_engines.py` | motor başına komut kurulumu; özellikle QuickVina'nın `--opencl_binary_path`'i ve iki motorun bayraklarının birbirine karışmaması |
+| `test_jobs_wrapper.py` | iş durumunun, gövde `cd` etse ya da kendi `EXIT` trap'ini kursa da doğru raporlanması |
+| `test_project_archive.py` | proje arşivi: sembolik bağlar, hedef çakışması |
 
 ## Lisans
 

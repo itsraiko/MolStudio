@@ -25,6 +25,7 @@ LOG="$HERE/install.log"
 VENV="$HERE/.venv"
 TOOLS="$HOME/tools"
 CONDA_ENV="molstudio-amber"
+MEEKO_ENV="molstudio-prep"
 MINIFORGE="$HOME/miniforge3"
 
 DO_GUI=1; DO_SYS=1; DO_CONDA=1; DO_ACO=1; DO_GROMACS=1; DO_AF3=1
@@ -210,7 +211,7 @@ fi
 # ---------------------------------------------------- 3) conda + AmberTools --
 
 if [ "$DO_CONDA" -eq 1 ]; then
-  say "3/7  conda ortamı: AmberTools + acpype + Open Babel"
+  say "3/7  conda ortamları: AmberTools + acpype, ve Meeko"
   if [ -z "$CONDA" ]; then
     info "conda yok, Miniforge kuruluyor -> $MINIFORGE"
     if ask "Miniforge indirilsin mi (~100 MB)?"; then
@@ -249,6 +250,27 @@ if [ "$DO_CONDA" -eq 1 ]; then
       done
       info "$OKC/8 araç yerinde: $ENVDIR/bin"
       [ ${#MISSC[@]} -gt 0 ] && warn "eksik: ${MISSC[*]}"
+    fi
+
+    # Meeko AYRI bir ortama: güncel RDKit istiyor, AmberTools kendi
+    # sürümüne bağlı ve ikisi aynı ortamda çakışıyor.
+    if "$CONDA" env list 2>/dev/null | awk '{print $1}' | grep -qx "$MEEKO_ENV"; then
+      info "'$MEEKO_ENV' ortamı var, paketler güncelleniyor"
+      "$CONDA" install -y -n "$MEEKO_ENV" -c conda-forge meeko rdkit openbabel numpy scipy \
+        >>"$LOG" 2>&1 || warn "Meeko kurulumu düştü — bkz. $LOG"
+    else
+      info "'$MEEKO_ENV' kuruluyor (hazırlık: SDF/MOL2/PDB -> PDBQT)…"
+      "$CONDA" create -y -n "$MEEKO_ENV" -c conda-forge meeko rdkit openbabel numpy scipy \
+        >>"$LOG" 2>&1 || warn "Meeko ortamı kurulamadı — bkz. $LOG"
+    fi
+    MKDIR_="$("$CONDA" env list 2>/dev/null | awk -v n="$MEEKO_ENV" '$1==n {print $NF}' | head -1)"
+    if [ -n "$MKDIR_" ]; then
+      OKM=0; MISSM=()
+      for b in mk_prepare_ligand.py mk_prepare_receptor.py scrub.py obabel; do
+        if [ -x "$MKDIR_/bin/$b" ]; then OKM=$((OKM+1)); else MISSM+=("$b"); fi
+      done
+      info "$OKM/4 Meeko aracı yerinde: $MKDIR_/bin"
+      [ ${#MISSM[@]} -gt 0 ] && warn "eksik: ${MISSM[*]}"
     fi
   fi
 fi

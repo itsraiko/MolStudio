@@ -21,11 +21,16 @@ from PySide6.QtWidgets import (
 from core.config import Config
 from core.jobs import JobManager
 from core.setup_jobs import (
-    ADFR_ENV_NAME, AF3_WEIGHTS_FORM, ENV_NAME, build_acpype_script,
-    build_af3_check_script, build_af3_install_script, build_amber_script,
-    build_autosite_script, build_gromacs_script, conda_launcher,
+    ADFR_ENV_NAME, AF3_WEIGHTS_FORM, ENV_NAME, MEEKO_ENV_NAME,
+    build_acpype_script, build_af3_check_script, build_af3_install_script,
+    build_amber_script, build_autosite_script, build_gromacs_script,
+    build_meeko_script, conda_launcher,
 )
 from core.autosite import find_autosite
+from core.engines import (
+    build_vina_gpu_script, find_quickvina_gpu, quickvina_version,
+)
+from core.prepare import find_mk_ligand, find_mk_receptor, find_scrub, meeko_version
 from core.tools import (
     find_acpype, find_af3, find_amber_env, find_gmx, find_obabel,
 )
@@ -94,6 +99,10 @@ class SetupDialog(QDialog):
         gmx = find_gmx(self.config.gmx_bin)
         ob = find_obabel()
         asite = find_autosite(self.config.autosite_bin)
+        qv = find_quickvina_gpu(getattr(self.config, "qv_gpu_bin", ""))
+        mk_l = find_mk_ligand(getattr(self.config, "meeko_env", ""))
+        mk_r = find_mk_receptor(getattr(self.config, "meeko_env", ""))
+        scrub = find_scrub(getattr(self.config, "meeko_env", ""))
 
         return [
             {
@@ -104,6 +113,38 @@ class SetupDialog(QDialog):
                 "detail": aco or t("bulunamadı"),
                 "button": "Kur",
                 "action": self._install_aco,
+            },
+            {
+                "name": "QuickVina2-GPU",
+                "what": t("İkinci docking motoru: OpenCL, binlerce paralel "
+                          "arama hattı. Kütüphane taraması için hızlı. "
+                          "Depoyu klonlar ve derler (make, gcc, OpenCL)."),
+                "ok": bool(qv),
+                "detail": (f"{qv}  ({quickvina_version(qv)})" if qv
+                           else t("bulunamadı")),
+                "button": "Kur",
+                "action": self._install_quickvina,
+                "extra": ("" if not qv or "eksik" not in quickvina_version(qv)
+                          else t("OpenCL çekirdekleri (Kernel*_Opt.bin) "
+                                 "ikilinin yanında yok; ilk koşu onları "
+                                 "derler ya da yol verilmezse çöker.")),
+            },
+            {
+                "name": "Meeko",
+                "what": t("Hazırlık sekmesinin tamamı: SDF/MOL2/MOL/PDB ve "
+                          "SMILES → PDBQT. scrub.py ile birlikte gelir "
+                          "(3B koordinat ve protonasyon). Ortam: {}.")
+                        .format(MEEKO_ENV_NAME),
+                "ok": bool(mk_l and mk_r),
+                "detail": ((f"{mk_l}"
+                            + (f"  (meeko {meeko_version(mk_l)})"
+                               if meeko_version(mk_l) else ""))
+                           if (mk_l and mk_r) else t("bulunamadı")),
+                "button": "Kur",
+                "action": self._install_meeko,
+                "extra": ("" if scrub else
+                          t("scrub.py yok: SMILES girdisi ve protonasyon "
+                            "çalışmaz, 3B hazır girdiler çalışır.")),
             },
             {
                 "name": "AlphaFold3",
@@ -312,6 +353,35 @@ class SetupDialog(QDialog):
             + t("Kurulumu yapan") + f": {launcher}\n"
             + t("İndirme birkaç GB.") + "\n\n" + t("Devam edilsin mi?"),
             t("AmberTools kurulumu"),
+        )
+
+    def _install_quickvina(self):
+        target = TOOLS_BASE / "Vina-GPU-2.1"
+        self._launch(
+            "setup", "QuickVina2-GPU derleme",
+            build_vina_gpu_script(target),
+            t("Vina-GPU-2.1 {} altına klonlanıp QuickVina2-GPU "
+              "derlenecek.").format(target) + "\n"
+            + t("Gerekli: git, make, gcc, Boost, OpenCL başlıkları ve "
+                "libOpenCL.") + "\n"
+            + t("Makefile kendi makinesine göre sabitlenmiş bir WORK_DIR "
+                "ile geliyor; iş bunu klonlandığı yere göre düzeltiyor.")
+            + "\n\n" + t("Devam edilsin mi?"),
+            t("QuickVina2-GPU kurulumu"),
+        )
+
+    def _install_meeko(self):
+        launcher = self._conda_or_warn()
+        if not launcher:
+            return
+        self._launch(
+            "setup", "Meeko kurulumu", build_meeko_script(launcher),
+            t("Meeko, RDKit ve Open Babel '{}' adlı ayrı bir conda "
+              "ortamına kurulacak.").format(MEEKO_ENV_NAME) + "\n"
+            + t("Ayrı ortam, çünkü Meeko güncel RDKit istiyor; AmberTools "
+                "kendi sürümüne bağlı ve ikisi aynı ortamda çakışıyor.")
+            + "\n\n" + t("Devam edilsin mi?"),
+            t("Meeko kurulumu"),
         )
 
     def _install_autosite(self):

@@ -10,6 +10,9 @@ from core.config import Config
 from core.autosite import (
     AutoSiteError, AutoSiteResult, detect_binding_site, find_autosite)
 from core.vina_aco import find_vina_aco, ACO_PRESETS, PRESET_HINTS
+from core.engines import (
+    ENGINES, engine_version, find_engine, find_quickvina_gpu,
+)
 
 
 class ParamPanel(QWidget):
@@ -28,16 +31,29 @@ class ParamPanel(QWidget):
         form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
         self.setContentsMargins(4, 4, 4, 4)
 
-        # --- Vina-ACO binary ---
-        self.ed_bin = QLineEdit(self.config.vina_bin or find_vina_aco())
-        self.ed_bin.setPlaceholderText("…/Vina-ACO/bin/vina_aco")
+        # --- Motor ---
+        self.cmb_engine = QComboBox()
+        for key, eng in ENGINES.items():
+            self.cmb_engine.addItem(eng.name, key)
+        ie = self.cmb_engine.findData(getattr(self.config, "engine", "vina_aco"))
+        self.cmb_engine.setCurrentIndex(ie if ie >= 0 else 0)
+        self.lbl_engine_hint = QLabel()
+        self.lbl_engine_hint.setWordWrap(True)
+        self.lbl_engine_hint.setObjectName("hint")
+        form.addRow(t("Docking motoru:"), self.cmb_engine)
+        form.addRow("", self.lbl_engine_hint)
+
+        # --- Motorun ikilisi ---
+        self.ed_bin = QLineEdit()
         btn_bin = QPushButton(t("Seç…"))
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(6)
         row.addWidget(self.ed_bin)
         row.addWidget(btn_bin)
-        form.addRow(t("Vina-ACO Yolu:"), row)
+        self.lbl_bin_row = t("Motor ikilisi:")
+        form.addRow(self.lbl_bin_row, row)
+        self._form = form
 
         # --- Receptor PDBQT ---
         self.ed_receptor = QLineEdit(self.config.receptor)
@@ -137,6 +153,31 @@ class ParamPanel(QWidget):
         self.cmb_scoring.setCurrentIndex(k if k >= 0 else 0)
         form.addRow(t("Skorlama:"), self.cmb_scoring)
 
+        # --- QuickVina2-GPU'ya özgü ---
+        self.sp_qv_thread = QSpinBox()
+        self.sp_qv_thread.setRange(1000, 1000000)
+        self.sp_qv_thread.setSingleStep(1000)
+        self.sp_qv_thread.setValue(int(getattr(self.config, "qv_thread", 8000)))
+        self.sp_qv_depth = QSpinBox()
+        self.sp_qv_depth.setRange(0, 200)
+        self.sp_qv_depth.setValue(int(getattr(self.config, "qv_search_depth", 0)))
+        self.sp_qv_depth.setSpecialValueText(t("sezgisel"))
+        row_qv = QHBoxLayout()
+        row_qv.setContentsMargins(0, 0, 0, 0)
+        row_qv.setSpacing(6)
+        row_qv.addWidget(QLabel(t("hat") + ":"))
+        row_qv.addWidget(self.sp_qv_thread)
+        row_qv.addWidget(QLabel(t("derinlik") + ":"))
+        row_qv.addWidget(self.sp_qv_depth)
+        row_qv.addStretch()
+        self.row_qv_widget = QWidget()
+        self.row_qv_widget.setLayout(row_qv)
+        self.lbl_qv_row = t("GPU araması:")
+        form.addRow(self.lbl_qv_row, self.row_qv_widget)
+        self.sp_qv_thread.setToolTip(
+            t("Paralel arama hattı sayısı. Büyük kutuda GPU belleğini "
+              "doldurabilir; 8000 bu makinede sorunsuz çalıştı."))
+
         def intbox(lo, hi, val, suffix="", special=""):
             sb = QSpinBox()
             sb.setRange(lo, hi)
@@ -170,6 +211,7 @@ class ParamPanel(QWidget):
 
         self.cmb_search.currentIndexChanged.connect(self._sync_search_mode)
         self.cmb_preset.currentIndexChanged.connect(self._sync_preset_hint)
+        self.cmb_engine.currentIndexChanged.connect(self._sync_engine)
         self._sync_search_mode()
 
         # --- Connections ---
@@ -178,14 +220,19 @@ class ParamPanel(QWidget):
         btn_lig.clicked.connect(self.pick_lig_dir)
         self.btn_autosite.clicked.connect(self.on_autosite_clicked)
 
+        self._engine_key = None
+        self._engine_bins: dict[str, str] = {}
+        self._sync_engine()
         self._autosite_default_text = self.btn_autosite.text()
         self._autosite_thread: QThread | None = None
         self._autosite_worker: _AutoSiteWorker | None = None
 
     # ---------- Dosya Seçiciler ----------
     def pick_bin(self):
+        eng = ENGINES.get(self.cmb_engine.currentData() or "vina_aco")
         path, _ = QFileDialog.getOpenFileName(
-            self, t("Vina-ACO ikilisi"), "", "Executables (*)")
+            self, t("{} ikilisi").format(eng.name if eng else "Docking"),
+            "", "Executables (*)")
         if path:
             self.ed_bin.setText(path)
 
@@ -206,15 +253,36 @@ class ParamPanel(QWidget):
         rec = Path(self.ed_receptor.text()).expanduser()
         lig = Path(self.ed_lig_dir.text()).expanduser()
 
+        key = self.cmb_engine.currentData() or "vina_aco"
+        eng = ENGINES.get(key)
         if not bin_path.exists():
-            return False, t("Vina-ACO yolu bulunamadı.")
+            return False, t("{} ikilisi bulunamadı.").format(
+                eng.name if eng else key)
         if not rec.exists():
             return False, t("Reseptör PDBQT bulunamadı.")
         if not lig.exists():
             return False, t("Ligand klasörü bulunamadı.")
 
+        if key == "quickvina_gpu":
+            # Cekirdek .bin dosyalari olmadan ilk kosu dakikalarca
+            # cekirdek derler ya da -- yol verilmezse -- segfault atar.
+            kdir = Path(bin_path).resolve().parent
+            missing = [k for k in ("Kernel1_Opt.bin", "Kernel2_Opt.bin")
+                       if not (kdir / k).is_file()]
+            if missing:
+                return False, t(
+                    "QuickVina2-GPU'nun OpenCL çekirdekleri eksik ({}). "
+                    "İkilinin yanında olmaları gerekiyor; kurulum işini "
+                    "yeniden çalıştırın.").format(", ".join(missing))
+
         # Kaydet
-        self.config.vina_bin = str(bin_path)
+        self.config.engine = key
+        if key == "quickvina_gpu":
+            self.config.qv_gpu_bin = str(bin_path)
+        else:
+            self.config.vina_bin = str(bin_path)
+        self.config.qv_thread = self.sp_qv_thread.value()
+        self.config.qv_search_depth = self.sp_qv_depth.value()
         self.config.receptor = str(rec)
         self.config.ligand_dir = str(lig)
         self.config.center = [self.cx.value(), self.cy.value(), self.cz.value()]
@@ -236,8 +304,13 @@ class ParamPanel(QWidget):
         ok, _ = self.validate_all()
         if not ok:
             return None
+        key = self.config.engine
         return {
-            "vina_bin": self.config.vina_bin,
+            "engine": key,
+            "vina_bin": (self.config.qv_gpu_bin if key == "quickvina_gpu"
+                         else self.config.vina_bin),
+            "qv_thread": self.config.qv_thread,
+            "qv_search_depth": self.config.qv_search_depth,
             "receptor": self.config.receptor,
             "ligand_dir": self.config.ligand_dir,
             "center": self.config.center,
@@ -263,6 +336,54 @@ class ParamPanel(QWidget):
             if aco else
             t("Vina MC'de arama yoğunluğu (stok varsayılan 8).")
         )
+
+    def _sync_engine(self):
+        """
+        Motor degisince: ikili yolunu o motorunkiyle degistir, ilgisiz
+        alanlari kapat.
+
+        Yolu motora gore AYRI tutmak sart. Tek bir alanda saklayip
+        motoru degistirmek, bir motorun ikilisini otekine vermek
+        demek olur; QuickVina'ya vina_aco yolunu verince
+        "bulunamadi" bile demiyor, baska bir hatayla dusuyor.
+        """
+        key = self.cmb_engine.currentData() or "vina_aco"
+        eng = ENGINES.get(key)
+        # Gorunur yoldaki degisikligi once eski motora yaz.
+        prev = getattr(self, "_engine_key", None)
+        if prev and prev != key:
+            self._engine_bins[prev] = self.ed_bin.text().strip()
+        self._engine_key = key
+
+        found = self._engine_bins.get(key) or find_engine(key, self.config)
+        self.ed_bin.setText(found)
+        self.ed_bin.setPlaceholderText(
+            "…/Vina-GPU-2.1/QuickVina2-GPU-2.1/QuickVina2-GPU-2-1"
+            if key == "quickvina_gpu" else "…/Vina-ACO/bin/vina_aco")
+
+        ver = engine_version(key, found) if found else ""
+        hint = t(eng.what) if eng else ""
+        if ver:
+            hint += f"  ·  {ver}"
+        elif not found:
+            hint += "  ·  " + t("ikili bulunamadı (Araçlar → Kurulum ve ortam)")
+        self.lbl_engine_hint.setText(hint)
+
+        gpu = key == "quickvina_gpu"
+        # ACO/MC arama secenekleri yalnizca Vina-ACO'da var.
+        for w in (self.cmb_search, self.cmb_preset, self.cmb_variant,
+                  self.lbl_preset_hint, self.sp_cpu, self.sp_exh):
+            w.setEnabled(not gpu)
+        # QuickVina yalnizca Vina skorlamasini biliyor.
+        self.cmb_scoring.setEnabled(not gpu)
+        if gpu:
+            k = self.cmb_scoring.findText("vina")
+            if k >= 0:
+                self.cmb_scoring.setCurrentIndex(k)
+        self.row_qv_widget.setEnabled(gpu)
+        self._form.labelForField(self.row_qv_widget).setEnabled(gpu)
+        if not gpu:
+            self._sync_search_mode()
 
     def _sync_preset_hint(self):
         self.lbl_preset_hint.setText(

@@ -289,15 +289,22 @@ def _wrap_script(body: str, d: Path) -> str:
 set -uo pipefail
 cd "{d}"
 
+# Durum dosyalarinin yolu MUTLAK. Govde kendi calisma dizinine gecerse
+# (MD, MM-GBSA ve hazirlik scriptleri geciyor) goreli yazmak status ve
+# ended dosyalarini o dizine birakiyordu; is dizininde status QUEUED/
+# RUNNING olarak kaliyor, surec bitince de "surec kayboldu" ile
+# BASARISIZ gorunuyordu. Is aslinda basariyla bitmis oluyordu.
+_jobdir="{d}"
+
 _finish() {{
   rc=$?
-  date +%s > ended
+  date +%s > "$_jobdir/ended"
   if [ "${{_cancelled:-0}}" = 1 ]; then
-    echo CANCELLED > status
+    echo CANCELLED > "$_jobdir/status"
   elif [ $rc -eq 0 ]; then
-    echo DONE > status
+    echo DONE > "$_jobdir/status"
   else
-    echo "FAILED exit $rc" > status
+    echo "FAILED exit $rc" > "$_jobdir/status"
   fi
   echo "[$(date '+%F %T')] bitti, exit=$rc"
   exit $rc
@@ -307,5 +314,13 @@ trap '_cancelled=1' TERM INT
 
 echo "[$(date '+%F %T')] baslıyor: {d}"
 
+# Govde ALT KABUKTA kosuyor. Bir govde kendi EXIT trap'ini kurarsa
+# (gecici dizin silmek icin, ki hazirlik scripti oyle yapiyordu)
+# bash'te tek EXIT trap'i oldugu icin yukaridaki _finish'i eziyor:
+# is bitiyor ama status RUNNING kaliyor ve surec kaybolunca
+# BASARISIZ gorunuyor. Alt kabukta govdenin trap'i kendi cikisinda
+# calisiyor, _finish ise disarida duruyor.
+(
 {body}
+)
 """

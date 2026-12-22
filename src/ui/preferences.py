@@ -547,4 +547,216 @@ EN.update({
         'Choose path…',
     'Yolu göster':
         'Choose path',
+    'Alternatif konum:':
+        'Alternate location:',
+    'Atom':
+        'Atoms',
+    'AutoGrid girdisi (.gpf) de yaz':
+        'Also write the AutoGrid input (.gpf)',
+    'AutoGrid girdisi (.gpf) kutu gerektiriyor ama ne referans ligand verildi ne de Docking sekmesinde bir kutu var. Meeko bu yüzden düşer.':
+        'The AutoGrid input (.gpf) needs a box, but no reference ligand was given and the Docking tab has no box either. Meeko fails for this reason.',
+    'Ayrı ortam, çünkü Meeko güncel RDKit istiyor; AmberTools kendi sürümüne bağlı ve ikisi aynı ortamda çakışıyor.':
+        'A separate environment, because Meeko wants a current RDKit while AmberTools is pinned to its own version, and the two conflict in one environment.',
+    'Bir çıktı klasörü seçin.':
+        'Choose an output folder.',
+    'Birden çok girdi aynı molekül adını taşıyabilir; çıktı adı molekül adından türetildiği için çakışanlara girdi adı eklenir ve işin sonunda kaç tane olduğu yazılır.':
+        'Several inputs can carry the same molecule name; since the output name comes from the molecule name, colliding ones get the input name appended and the count is reported at the end of the job.',
+    'Boş':
+        'Empty',
+    'Bu klasörde tanınan ligand girdisi yok ({}).':
+        'This folder holds no recognised ligand input ({}).',
+    'Docking motoru:':
+        'Docking engine:',
+    'Dolgu:':
+        'Padding:',
+    'GPU araması:':
+        'GPU search:',
+    'Gerekli: git, make, gcc, Boost, OpenCL başlıkları ve libOpenCL.':
+        'Needed: git, make, gcc, Boost, the OpenCL headers and libOpenCL.',
+    'Girdi yok':
+        'No input',
+    'Hazırlanan ligandlar Docking sekmesine bağlandı: {}':
+        'Prepared ligands wired to the Docking tab: {}',
+    'Hazırlık':
+        'Preparation',
+    'Hazırlık sekmesinin tamamı: SDF/MOL2/MOL/PDB ve SMILES → PDBQT. scrub.py ile birlikte gelir (3B koordinat ve protonasyon). Ortam: {}.':
+        'The whole Preparation tab: SDF/MOL2/MOL/PDB and SMILES → PDBQT. Ships with scrub.py (3D coordinates and protonation). Environment: {}.',
+    'Hiçbir şey çıkarılmadı.':
+        'Nothing was removed.',
+    'Kalan atom: {}':
+        'Atoms kept: {}',
+    'Kalsın':
+        'Keep',
+    'Kalıntı':
+        'Residue',
+    "Kutu referansı verilmedi. Reseptör PDBQT'si yine yazılır ama kutuyu Docking sekmesinde elle girmeniz (ya da AutoSite ile bulmanız) gerekir.":
+        'No box reference was given. The receptor PDBQT is still written, but you will have to enter the box by hand on the Docking tab (or find it with AutoSite).',
+    'Kutu referansı:':
+        'Box reference:',
+    'Kutu yok':
+        'No box',
+    'Ligand dosyaları':
+        'Ligand files',
+    'Ligand girdileri':
+        'Ligand inputs',
+    'Ligand klasörü':
+        'Ligand folder',
+    'Ligandlar → PDBQT':
+        'Ligands → PDBQT',
+    'Ligandları hazırla':
+        'Prepare ligands',
+    'Makefile kendi makinesine göre sabitlenmiş bir WORK_DIR ile geliyor; iş bunu klonlandığı yere göre düzeltiyor.':
+        "The Makefile ships with a WORK_DIR hardcoded to its author's machine; the job rewrites it to where the repo was cloned.",
+    'Makrosiklikleri katı tut':
+        'Keep macrocycles rigid',
+    "Meeko 3B koordinat ve doğru protonasyon bekler, kendisi üretmez. Kapatırsanız 2B bir SDF sessizce düzlemsel bir PDBQT'ye dönüşür ve docking anlamsız olur.":
+        'Meeko expects 3D coordinates and correct protonation; it does not generate them. Turn this off and a 2D SDF silently becomes a planar PDBQT, which makes the docking meaningless.',
+    'Meeko bu dosyayla çalıştırılsın mı?':
+        'Run Meeko on this file?',
+    'Meeko bulunamadı':
+        'Meeko not found',
+    'Meeko bulunamadı — Araçlar → Kurulum ve ortam… → Meeko kur':
+        'Meeko not found — Tools → Installation and environment… → Install Meeko',
+    'Meeko eksik atomlu ya da tanımadığı kalıntıları kendi kararıyla atar. İşi yürütür ama neyin gittiğini logdan okumak gerekir.':
+        'Meeko drops residues with missing atoms, or ones it does not recognise, on its own judgement. It gets the job done, but you have to read the log to see what went.',
+    'Meeko hazır':
+        'Meeko ready',
+    "Meeko kurulu değil. '{}' ortamına şimdi kurulsun mu?":
+        "Meeko is not installed. Install it into the '{}' environment now?",
+    'Meeko kurulumu':
+        'Meeko installation',
+    "Meeko, RDKit ve Open Babel '{}' adlı ayrı bir conda ortamına kurulacak.":
+        "Meeko, RDKit and Open Babel will be installed into a separate conda environment named '{}'.",
+    'Motor ikilisi:':
+        'Engine binary:',
+    'OpenCL çekirdekleri (Kernel*_Opt.bin) ikilinin yanında yok; ilk koşu onları derler ya da yol verilmezse çöker.':
+        'The OpenCL kernels (Kernel*_Opt.bin) are not next to the binary; the first run compiles them, or crashes if the path is not passed.',
+    'Paralel arama hattı sayısı. Büyük kutuda GPU belleğini doldurabilir; 8000 bu makinede sorunsuz çalıştı.':
+        'Number of parallel search lanes. A large box can fill GPU memory; 8000 ran without trouble on this machine.',
+    'QuickVina2-GPU kurulumu':
+        'QuickVina2-GPU installation',
+    "QuickVina2-GPU'nun OpenCL çekirdekleri eksik ({}). İkilinin yanında olmaları gerekiyor; kurulum işini yeniden çalıştırın.":
+        "QuickVina2-GPU's OpenCL kernels are missing ({}). They have to sit next to the binary; run the installation job again.",
+    'Referans ligand':
+        'Reference ligand',
+    'Reseptör hazırlanınca Docking sekmesinde kullanılacak: {}':
+        'Once prepared, the receptor will be used on the Docking tab: {}',
+    'Reseptör → PDBQT':
+        'Receptor → PDBQT',
+    'Reseptörü hazırla':
+        'Prepare receptor',
+    'SMILES girdisi 3B koordinat üretmeyi gerektiriyor ama scrub.py bulunamadı. Bu girdiler atlanacak.':
+        'SMILES input requires generating 3D coordinates, but scrub.py was not found. Those inputs will be skipped.',
+    'Suyla hidratla (-w)':
+        'Hydrate with water (-w)',
+    'Temizleme düştü':
+        'Cleaning failed',
+    'Temizlenen yapı':
+        'Cleaned structure',
+    'Tutulan het kalıntılar: {}':
+        'Het residues kept: {}',
+    'Tüm dosyalar':
+        'All files',
+    'Vina-GPU-2.1 {} altına klonlanıp QuickVina2-GPU derlenecek.':
+        'Vina-GPU-2.1 will be cloned under {} and QuickVina2-GPU built.',
+    'Yapı':
+        'Structure',
+    'Yapı dosyası':
+        'Structure file',
+    'Yapı yok':
+        'No structure',
+    'Yapı:':
+        'Structure:',
+    'Yapıyı tara':
+        'Survey structure',
+    'Yük modeli:':
+        'Charge model:',
+    'Zincir:':
+        'Chain:',
+    'boş = hepsi':
+        'empty = all',
+    'boş = hepsi, örn. A veya A,B':
+        'empty = all, e.g. A or A,B',
+    'derinlik':
+        'depth',
+    'glikan var ({}) — Meeko bunlarda durur, işareti kaldırın':
+        'glycans present ({}) — Meeko stops on these, clear their checkbox',
+    'hat':
+        'lanes',
+    'ikili bulunamadı (Araçlar → Kurulum ve ortam)':
+        'binary not found (Tools → Installation and environment)',
+    'ko-kristal ligand ({}) varsayılan olarak ÇIKARILIYOR; tutarsanız cep kapalı kalır':
+        'the co-crystal ligand ({}) is REMOVED by default; keep it and the pocket stays blocked',
+    'kristal yapı (.pdb / .cif)':
+        'crystal structure (.pdb / .cif)',
+    'referans ligand PDB — kutu bunu sarar (önerilen)':
+        'reference ligand PDB — the box envelops it (recommended)',
+    'scrub.py ile 3B koordinat ve protonasyon üret':
+        'Generate 3D coordinates and protonation with scrub.py',
+    'scrub.py yok':
+        'scrub.py missing',
+    'scrub.py yok: SMILES girdisi ve protonasyon kullanılamaz':
+        'scrub.py missing: SMILES input and protonation are unavailable',
+    'scrub.py yok: SMILES girdisi ve protonasyon çalışmaz, 3B hazır girdiler çalışır.':
+        'scrub.py missing: SMILES input and protonation will not work; inputs that are already 3D will.',
+    'sezgisel':
+        'heuristic',
+    'yok':
+        'none',
+    'zincir':
+        'chain',
+    '{} hidrojen':
+        '{} hydrogens',
+    '{} ikilisi':
+        '{} binary',
+    '{} ikilisi bulunamadı.':
+        '{} binary not found.',
+    '{} kalıntıda alternatif konum':
+        'alternate locations in {} residues',
+    '{} model (ilki kullanılır)':
+        '{} models (the first is used)',
+    '{} protein atomu, zincir {}':
+        '{} protein atoms, chain {}',
+    'Çıkar':
+        'Remove',
+    'Çıkarılan: {}':
+        'Removed: {}',
+    'Çıktı klasörü':
+        'Output folder',
+    'Çıktı klasörü:':
+        'Output folder:',
+    'Çıktı yok':
+        'No output',
+    'Önce Docking sekmesinde kutuyu girin (ya da AutoSite ile bulun), veya bir referans ligand seçin.':
+        'Enter the box on the Docking tab first (or find it with AutoSite), or choose a reference ligand.',
+    'Önce bir yapı dosyası seçin.':
+        'Choose a structure file first.',
+    'Önce en az bir ligand dosyası ekleyin.':
+        'Add at least one ligand file first.',
+    'İkinci docking motoru: OpenCL, binlerce paralel arama hattı. Kütüphane taraması için hızlı. Depoyu klonlar ve derler (make, gcc, OpenCL).':
+        'A second docking engine: OpenCL, thousands of parallel search lanes. Fast for library screening. Clones the repository and builds it (make, gcc, OpenCL).',
+    'Şablona uymayan kalıntıları sil (-a) — riskli':
+        'Delete residues that do not match a template (-a) — risky',
+    'ko-kristal ligand':
+        'co-crystal ligand',
+    'metal iyonu':
+        'metal ion',
+    'glikan':
+        'glycan',
+    'kriyo/tampon':
+        'cryo/buffer',
+    'su':
+        'water',
+    'diğer':
+        'other',
+    '{} derleme':
+        'Building {}',
+    '{} ikilisini klonlayıp derler. Kuyruğa bir iş olarak girer; ilerlemesi İşler sekmesinde.':
+        'Clones and builds the {} binary. It enters the queue as a job; follow it on the Jobs tab.',
+    '{} kur':
+        'Install {}',
+    '{} kurulumu':
+        '{} installation',
+    '{} {} altına kurulacak ve derlenecek.':
+        '{} will be installed under {} and built.',
 })

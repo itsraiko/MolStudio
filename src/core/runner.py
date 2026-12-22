@@ -1,4 +1,6 @@
-from PySide6.QtCore import QObject, Signal, QThread
+from PySide6.QtCore import QObject, QThread, Signal
+
+from core.engines import ENGINES, build_cmd, progress_markers
 from pathlib import Path
 import os
 import subprocess
@@ -328,6 +330,11 @@ class DockWorker(QObject):
 
     def _run(self):
         p = self.params
+        engine = p.get("engine", "vina_aco")
+        eng = ENGINES.get(engine)
+        if eng is None:
+            self.sig_finished.emit(False, f"Bilinmeyen docking motoru: {engine}")
+            return
         bin_path = Path(p["vina_bin"]).expanduser()
         receptor = Path(p["receptor"]).expanduser()
         lig_dir = Path(p["ligand_dir"]).expanduser()
@@ -335,7 +342,8 @@ class DockWorker(QObject):
         size = p["size"]
 
         if not bin_path.is_file():
-            self.sig_finished.emit(False, f"vina_aco bulunamadı: {bin_path}")
+            self.sig_finished.emit(
+                False, f"{eng.name} ikilisi bulunamadı: {bin_path}")
             return
         if not receptor.is_file():
             self.sig_finished.emit(False, f"Reseptör bulunamadı: {receptor}")
@@ -349,7 +357,7 @@ class DockWorker(QObject):
         if poses_root.exists():
             shutil.rmtree(poses_root)
         poses_root.mkdir(exist_ok=True)
-        run_log = out_dir / "vina_aco.log"
+        run_log = out_dir / f"{engine}.log"
         try:
             run_log.unlink()
         except OSError:
@@ -415,36 +423,21 @@ class DockWorker(QObject):
         raw_dir.mkdir(parents=True, exist_ok=True)
 
         # ---- komut ----
-        search = p.get("search", "aco")
-        cmd = [
-            str(bin_path),
-            "--receptor", str(receptor),
-            "--batch", str(stage_dir),
-            "--config", str(box),
-            "--dir", str(raw_dir),
-            "--search", search,
-            "--cpu", str(int(p.get("cpu", 0))),
-            "--num_modes", str(int(p.get("num_modes", 9))),
-            "--seed", str(int(p.get("seed", 0))),
-            "--scoring", str(p.get("scoring", "vina")),
-        ]
-        if search == "aco":
-            cmd += ["--aco_preset", str(p.get("aco_preset", "balanced"))]
-            variant = p.get("aco_variant", "acor")
-            if variant:
-                cmd += ["--aco_variant", str(variant)]
-        exh = int(p.get("exhaustiveness", 0))
-        if exh > 0:
-            cmd += ["--exhaustiveness", str(exh)]
-        if int(p.get("max_evals", 0)) > 0:
-            cmd += ["--max_evals", str(int(p["max_evals"]))]
+        cmd = build_cmd(
+            engine, bin_path=str(bin_path), receptor=receptor,
+            stage_dir=stage_dir, raw_dir=raw_dir, box_file=box,
+            center=(center[0], center[1], center[2]),
+            size=(size[0], size[1], size[2]), params=p,
+        )
 
-        # İlerleme: vina her ligand için bir "Performing docking" satırı
-        # basıyor; sayarak kaçıncı ligandda olduğumuzu biliyoruz.
+        # İlerleme: her motor ligand başına bir satır basıyor; hangisi
+        # olduğunu engines.progress_markers söylüyor. Vina-ACO
+        # "Performing docking", QuickVina2-GPU "Refining ligand" diyor.
+        markers = progress_markers(engine)
         state = {"n": 0}
 
         def on_line(line: str) -> None:
-            if "Performing docking" in line:
+            if any(m in line for m in markers):
                 state["n"] += 1
                 self.sig_progress.emit(min(state["n"], total), total)
 

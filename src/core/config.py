@@ -31,8 +31,12 @@ CONF_PATH = CONF_DIR / "config.json"
 
 @dataclass
 class Config:
-    # ---- docking (Vina-ACO) ----
+    # ---- docking ----
+    engine: str = "vina_aco"        # vina_aco | quickvina_gpu
     vina_bin: str = ""              # vina_aco ikilisi
+    qv_gpu_bin: str = ""            # QuickVina2-GPU-2-1 ikilisi
+    qv_thread: int = 8000           # paralel arama hatti (GPU)
+    qv_search_depth: int = 0        # 0 -> sezgisel
     autosite_bin: str = ""          # ADFRsuite/bin/autosite (istege bagli)
     receptor: str = ""
     ligand_dir: str = ""
@@ -46,6 +50,12 @@ class Config:
     cpu: int = 0                    # 0 -> bütün çekirdekler
     seed: int = 0
     scoring: str = "vina"           # vina | vinardo | ad4
+
+    # ---- hazırlık (Meeko) ----
+    meeko_env: str = ""             # mk_prepare_* iceren ortam ya da yol
+    prep_charge_model: str = "gasteiger"
+    prep_ph: float = 7.4
+    prep_protonate: bool = True
 
     # ---- harici araçlar ----
     af3_dir: str = ""

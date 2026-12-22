@@ -30,6 +30,14 @@ from ui.widgets.job_panel import JobPanel
 from ui.widgets.md_panel import MDPanel
 from ui.widgets.mmgbsa_panel import MMGBSAPanel
 from ui.widgets.param_panel import ParamPanel
+from ui.widgets.prepare_panel import PreparePanel
+
+# Sekme sirasi tek yerde. Kenar cubugu ve "Isler sekmesine gec" cagrilari
+# eskiden sabit sayi (4, 5...) kullaniyordu; araya bir sekme eklemek
+# hepsini sessizce kaydiriyordu. Artik ad uzerinden.
+TAB_ORDER = ["prepare", "docking", "af3", "gbsa", "md", "jobs",
+             "home", "projects", "charts"]
+TAB = {name: i for i, name in enumerate(TAB_ORDER)}
 from ui.widgets.result_panel import ResultPanel
 from ui.widgets.viewer_2d import Viewer2D
 from ui.widgets.env_banner import EnvBanner, start_env_check
@@ -117,10 +125,15 @@ class MainWindow(QMainWindow):
         self.nav = {}
         self.groups = []
         for group, entries in [
-            (t("ÇALIŞMA ALANI"), [(5, "⌂", t("Ana sayfa")), (6, "▤", t("Projelerim"))]),
-            (t("MODELLEME"), [(1, "∿", "AlphaFold3"), (0, "◎", "Docking"),
-                           (2, "◇", "MM-GBSA"), (3, "↝", "MD")]),
-            (t("ANALİZ VE SİSTEM"), [(7, "▥", t("Grafikler")), (4, "☷", t("İşler"))]),
+            (t("ÇALIŞMA ALANI"), [(TAB["home"], "⌂", t("Ana sayfa")),
+                                 (TAB["projects"], "▤", t("Projelerim"))]),
+            (t("MODELLEME"), [(TAB["prepare"], "⚗", t("Hazırlık")),
+                              (TAB["af3"], "∿", "AlphaFold3"),
+                              (TAB["docking"], "◎", "Docking"),
+                              (TAB["gbsa"], "◇", "MM-GBSA"),
+                              (TAB["md"], "↝", "MD")]),
+            (t("ANALİZ VE SİSTEM"), [(TAB["charts"], "▥", t("Grafikler")),
+                                     (TAB["jobs"], "☷", t("İşler"))]),
         ]:
             heading = label(group, "group")
             side.addWidget(heading)
@@ -157,6 +170,8 @@ class MainWindow(QMainWindow):
         self.gbsa_panel = MMGBSAPanel(self.config, self.jobs)
         self.md_panel = MDPanel(self.config, self.jobs)
 
+        self.prepare_panel = PreparePanel(self.config, self.jobs)
+        self.tabs.addTab(_scrollable(self.prepare_panel), t("Hazırlık"))
         self.tabs.addTab(self._build_docking_tab(), "Docking")
         # AF3 ve MD panelleri uzun formlar: pencere kısaldığında satırlar
         # kırpılmasın diye kaydırma alanına konuyor. İş kuyruğu ve docking
@@ -165,14 +180,19 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(_scrollable(self.gbsa_panel), "MM-GBSA")
         self.tabs.addTab(_scrollable(self.md_panel), "MD")
         self.tabs.addTab(self.job_panel, t("İşler"))
-        self._jobs_tab_index = 4
+        self._jobs_tab_index = TAB["jobs"]
         self.projects = Projects()
         self.dashboard = Dashboard(self)
         self.tabs.addTab(_scrollable(self.dashboard), t("Ana sayfa"))
         self.tabs.addTab(self.projects, t("Projelerim"))
         self.tabs.addTab(Charts(), t("Grafikler"))
+        # Hazırlık -> Docking: hazırlanan dosyalar elle taşınmasın.
+        self.prepare_panel.job_created.connect(self._on_job_created)
+        self.prepare_panel.receptor_ready.connect(self._on_receptor_ready)
+        self.prepare_panel.ligands_ready.connect(self._on_ligands_ready)
+
         self.tabs.currentChanged.connect(self._navigate)
-        self.tabs.setCurrentIndex(5)
+        self.tabs.setCurrentIndex(TAB["home"])
 
         # ---- docking koşucusu ----
         self.runner = DockRunner(self)
@@ -231,7 +251,8 @@ class MainWindow(QMainWindow):
         self.collapse.setText("›" if small else t("‹  Daralt"))
         self.theme_button.setVisible(not small)
         for order, (index, (action, symbol, text)) in enumerate(self.nav.items(), 1):
-            name = self.tabs.tabText(index) if index == 4 else text
+            name = (self.tabs.tabText(index)
+                    if index == TAB["jobs"] else text)
             caption = symbol if small else f"{symbol}    {name}"
             if action.text() != caption:
                 action.setText(caption)
@@ -404,11 +425,11 @@ class MainWindow(QMainWindow):
         btns = QHBoxLayout()
         btns.setContentsMargins(0, 0, 0, 0)
         btns.setSpacing(8)
-        self.btn_install = QPushButton(t("Vina-ACO kur"))
-        self.btn_install.setToolTip(
-            t("Vina-ACO'yu klonlayıp derler (CMake + Boost gerekir). "
-              "Kuyruğa bir iş olarak girer; ilerlemesi İşler sekmesinde.")
-        )
+        self.btn_install = QPushButton()
+        # Etiket seçili motora göre; sabit "Vina-ACO kur" yazmak,
+        # QuickVina seçiliyken yanlış motoru kurdurur.
+        self.param_panel.cmb_engine.currentIndexChanged.connect(
+            self._sync_install_button)
         btns.addWidget(self.btn_validate)
         btns.addWidget(self.btn_run)
         btns.addWidget(self.btn_stop)
@@ -500,34 +521,60 @@ class MainWindow(QMainWindow):
         self.btn_stop.clicked.connect(self.on_stop)
         self.btn_to_gbsa.clicked.connect(self._send_to_gbsa)
         self.btn_to_md.clicked.connect(self._send_to_md)
-        self.btn_install.clicked.connect(self._install_vina_aco)
+        self.btn_install.clicked.connect(self._install_engine)
+        self._sync_install_button()
         return page
 
-    def _install_vina_aco(self):
-        """Vina-ACO'yu derleyen bir iş kur. Derleme dakikalar sürüyor."""
-        from core.vina_aco import build_setup_script, find_vina_aco
+    def _sync_install_button(self):
+        from core.engines import ENGINES
+        key = self.param_panel.cmb_engine.currentData() or "vina_aco"
+        name = ENGINES[key].name if key in ENGINES else key
+        self.btn_install.setText(t("{} kur").format(name))
+        self.btn_install.setToolTip(
+            t("{} ikilisini klonlayıp derler. Kuyruğa bir iş olarak "
+              "girer; ilerlemesi İşler sekmesinde.").format(name))
 
-        target = Path.home() / "tools" / "Vina-ACO"
-        existing = find_vina_aco()
+    def _install_engine(self):
+        """Seçili docking motorunu derleyen bir iş kur. Dakikalar sürer."""
+        from core.engines import (
+            ENGINES, build_vina_gpu_script, find_engine,
+        )
+        from core.vina_aco import build_setup_script
+
+        key = self.param_panel.cmb_engine.currentData() or "vina_aco"
+        name = ENGINES[key].name if key in ENGINES else key
+        if key == "quickvina_gpu":
+            target = Path.home() / "tools" / "Vina-GPU-2.1"
+            script = build_vina_gpu_script(target)
+            needs = t("Gerekli: git, make, gcc, Boost, OpenCL başlıkları "
+                      "ve libOpenCL.")
+            outdir = str(target / "QuickVina2-GPU-2.1")
+        else:
+            target = Path.home() / "tools" / "Vina-ACO"
+            script = build_setup_script(target)
+            needs = t("Gerekli: git, cmake (≥3.16), g++ ve Boost "
+                      "geliştirme paketleri.")
+            outdir = str(target / "bin")
+
+        existing = find_engine(key, self.config)
         question = (
-            t("Vina-ACO {} altına kurulacak ve derlenecek.").format(target) + "\n"
-            + t("Gerekli: git, cmake (≥3.16), g++ ve Boost geliştirme "
-                "paketleri.") + "\n\n"
+            t("{} {} altına kurulacak ve derlenecek.").format(name, target)
+            + "\n" + needs + "\n\n"
         )
         if existing:
             question += (t("Zaten kurulu bir ikili var:") + f"\n{existing}\n"
                          + t("Yeniden derlensin mi?"))
         else:
             question += t("Devam edilsin mi?")
-        if QMessageBox.question(self, t("Vina-ACO kurulumu"),
-                                question) != QMessageBox.Yes:
+        if QMessageBox.question(
+            self, t("{} kurulumu").format(name), question,
+        ) != QMessageBox.Yes:
             return
 
         job = self.jobs.create(
-            "setup", "Vina-ACO derleme",
-            build_setup_script(target),
-            params={"target": str(target)},
-            outdir=str(target / "bin"),
+            "setup", t("{} derleme").format(name), script,
+            params={"target": str(target), "engine": key},
+            outdir=outdir,
         )
         job.start()
         self._on_job_created(job.job_id)
@@ -676,17 +723,44 @@ class MainWindow(QMainWindow):
         self.job_panel.select_job(job_id)
         self.statusBar().showMessage(t("İş kuyruğa alındı ve başlatıldı."), 5000)
 
+    def _on_receptor_ready(self, path: str):
+        """
+        Hazırlık sekmesi bir reseptör işi başlattı.
+
+        Dosya henüz YOK: iş arka planda koşuyor. Yolu şimdi yazıyoruz
+        ki iş bitince Docking sekmesi hazır olsun; doğrulama zaten
+        "Doğrula"da ve koşu başında dosyanın varlığına bakıyor.
+        """
+        self.param_panel.ed_receptor.setText(path)
+        self.statusBar().showMessage(
+            t("Reseptör hazırlanınca Docking sekmesinde kullanılacak: {}")
+            .format(Path(path).name), 8000)
+
+    def _on_ligands_ready(self, path: str):
+        self.param_panel.ed_lig_dir.setText(path)
+        self.statusBar().showMessage(
+            t("Hazırlanan ligandlar Docking sekmesine bağlandı: {}")
+            .format(path), 8000)
+
     def _on_job_finished(self, job_id: str, ok: bool):
         job = self.jobs.get(job_id)
         if not job:
             return
         if job.kind == "setup" and ok:
-            from core.vina_aco import find_vina_aco
-            found = find_vina_aco()
+            # Kurulan sey hangi motorsa onun yolu tazelensin; seçili
+            # motorun yolunu başka bir motorunkiyle doldurmuyoruz.
+            self.param_panel._sync_engine()
+            self.prepare_panel.refresh_tools()
+            from core.engines import find_engine
+            found = find_engine(self.config.engine, self.config)
             if found:
-                self.param_panel.ed_bin.setText(found)
-                self.config.vina_bin = found
+                if self.config.engine == "quickvina_gpu":
+                    self.config.qv_gpu_bin = found
+                else:
+                    self.config.vina_bin = found
                 self.config.save()
+        if job.kind == "prep" and ok:
+            self.prepare_panel.refresh_tools()
         if job.kind == "mmgbsa" and ok:
             self.gbsa_panel.show_results(str(Path(job.dir) / "GBSA.dat"))
         elif job.kind == "af3" and ok and job.outdir:

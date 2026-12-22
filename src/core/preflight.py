@@ -14,6 +14,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from core.autosite import find_autosite
+from core.engines import find_quickvina_gpu, quickvina_version
+from core.prepare import (
+    find_mk_ligand, find_mk_receptor, find_scrub, meeko_version,
+)
 from core.tools import (
     find_acpype, find_af3, find_amber_env, find_gmx, find_obabel,
 )
@@ -46,6 +50,33 @@ def check_all(cfg) -> list[Check]:
         needed_for=["Docking"],
         ok=bool(aco), path=aco or "", version=aco_version(aco) if aco else "",
         detail="" if aco else "vina_aco bulunamadı",
+    ))
+
+    qv = find_quickvina_gpu(getattr(cfg, "qv_gpu_bin", ""))
+    out.append(Check(
+        key="quickvina_gpu", name="QuickVina2-GPU",
+        what="İkinci docking motoru (OpenCL). Vina-ACO varken zorunlu "
+             "değil; kütüphane taramasında çok daha hızlı.",
+        needed_for=["Docking"],
+        ok=bool(qv), path=qv or "",
+        version=quickvina_version(qv) if qv else "",
+        detail="" if qv else "QuickVina2-GPU-2-1 bulunamadı",
+        required=False,
+    ))
+
+    mk_l = find_mk_ligand(getattr(cfg, "meeko_env", ""))
+    mk_r = find_mk_receptor(getattr(cfg, "meeko_env", ""))
+    scrub = find_scrub(getattr(cfg, "meeko_env", ""))
+    out.append(Check(
+        key="meeko", name="Meeko",
+        what="SDF/MOL2/MOL/PDB ve SMILES → PDBQT. Hazırlık sekmesinin "
+             "tamamı buna bağlı.",
+        needed_for=["Hazırlık"],
+        ok=bool(mk_l and mk_r), path=mk_l or "",
+        version=meeko_version(mk_l) if mk_l else "",
+        detail="" if (mk_l and mk_r) else "mk_prepare_ligand/receptor bulunamadı",
+        note=("" if scrub or not mk_l else
+              "scrub.py yok: SMILES girdisi ve protonasyon çalışmaz."),
     ))
 
     af3 = find_af3(getattr(cfg, "af3_dir", ""))
